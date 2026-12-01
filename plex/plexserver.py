@@ -1203,6 +1203,9 @@ async def resources(request: Request, target_uuid: str = Header(None, alias="x-p
     device = await get_device_by_uuid(target_uuid)
     if device is None:
         raise HTTPException(404, f"no device {target_uuid}")
+    adapter = await adapter_by_device(device)
+    if hasattr(adapter, "_sm6_on_plex_client_subscribe"):
+        await adapter._sm6_on_plex_client_subscribe()
     logger.debug("resource for %s", device.name)
     res = "<MediaContainer>"
     res += f'<Player title="{xml_escape(str(device.name), quote=True)}" protocol="plex" protocolVersion="1" ' \
