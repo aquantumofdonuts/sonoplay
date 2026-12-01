@@ -217,8 +217,13 @@ def test_power_on_to_idle_clears_playlist() -> None:
     assert sm6_power_transition_should_clear_playlist("ON", "IDLE")
 
 
-def test_power_idle_to_on_clears_playlist() -> None:
-    assert sm6_power_transition_should_clear_playlist("IDLE", "ON")
+def test_power_idle_to_on_does_not_clear_playlist() -> None:
+    # playMedia wakes IDLE→ON; clearing here wiped the queue mid-enqueue (log 13:20:17).
+    assert not sm6_power_transition_should_clear_playlist("IDLE", "ON")
+
+
+def test_power_off_to_on_does_not_clear_playlist() -> None:
+    assert not sm6_power_transition_should_clear_playlist("OFF", "ON")
 
 
 def test_power_unchanged_on_does_not_clear() -> None:

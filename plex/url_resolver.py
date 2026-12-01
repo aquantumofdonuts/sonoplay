@@ -4,10 +4,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import xml.sax.saxutils
 from pathlib import Path
 
+import aiohttp
+
 from settings import atomic_write_json, settings
+from utils import g
 
 from .dlna_browser import (
     DlnaBrowser,
@@ -33,8 +37,34 @@ logger = logging.getLogger(__name__)
 
 _DLNA_RESOLVE_TIMEOUT_SECONDS = 60.0
 _SM6_ALBUM_PLAY_SKIP_SETTLE_SECONDS = 0.35
+_STREAM_PROBE_TIMEOUT = aiohttp.ClientTimeout(total=5.0)
+_FIRST_RES_URL = re.compile(r"<res[^>]*>(.*?)</res>", re.S)
 
 _resolver: UrlResolver | None = None
+
+
+async def _stream_url_alive(url: str) -> bool:
+    """Range probe a cached Plex DLNA URL; Plex object ids go stale and then 404.
+
+    Transport errors count as alive so a flaky PMS does not wipe the cache.
+    """
+    try:
+        async with g.http.get(
+            url,
+            headers={"Range": "bytes=0-0"},
+            timeout=_STREAM_PROBE_TIMEOUT,
+        ) as response:
+            return 200 <= response.status < 300
+    except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        logger.warning("DLNA URL probe failed (keeping cache) %s: %s", url, exc)
+        return True
+
+
+def _first_res_url(didl: str) -> str | None:
+    match = _FIRST_RES_URL.search(didl)
+    if not match:
+        return None
+    return xml.sax.saxutils.unescape(match.group(1).strip()) or None
 
 
 def album_rating_key_from_track(track) -> str | None:
@@ -212,8 +242,9 @@ class UrlResolver:
         *,
         object_id: str | None = None,
     ) -> None:
-        """Drop a stale DLNA stream cache entry (invalid object_id / BrowseMetadata 500)."""
+        """Drop a stale DLNA stream cache entry (invalid object_id / BrowseMetadata 500 / 404)."""
         async with self._cache_lock:
+            self._didl_cache.pop(f"track:{rating_key}", None)
             entry = self._cache.pop(rating_key, None)
             if entry and entry.object_id:
                 self._object_to_rating.pop(entry.object_id, None)
@@ -325,13 +356,20 @@ class UrlResolver:
         async with self._cache_lock:
             cached = self._cache.get(rating_key)
         if cached and cached.matches_track(track):
+            if await _stream_url_alive(cached.url):
+                logger.info(
+                    "DLNA URL cache hit ratingKey=%s -> %s",
+                    rating_key,
+                    cached.url,
+                )
+                return cached.url
             logger.info(
-                "DLNA URL cache hit ratingKey=%s -> %s",
+                "DLNA URL cache invalidated ratingKey=%s object_id=%s (stale URL)",
                 rating_key,
-                cached.url,
+                cached.object_id,
             )
-            return cached.url
-        if cached and not cached.matches_track(track):
+            await self._drop_cached_stream(rating_key, object_id=cached.object_id)
+        elif cached:
             logger.info(
                 "DLNA URL cache invalidated ratingKey=%s (metadata mismatch)",
                 rating_key,
@@ -533,11 +571,18 @@ class UrlResolver:
         if not rating_key:
             raise LookupError("Track without ratingKey")
         cache_key = f"track:{rating_key}"
-        if cache_key in self._didl_cache:
-            return patch_didl_res_urls(
-                self._didl_cache[cache_key],
-                default_rating_key=rating_key,
+        cached_didl = self._didl_cache.get(cache_key)
+        if cached_didl is not None:
+            res_url = _first_res_url(cached_didl)
+            if res_url is None or await _stream_url_alive(res_url):
+                return patch_didl_res_urls(cached_didl, default_rating_key=rating_key)
+            stale_object_id = object_id_from_stream_url(res_url)
+            logger.info(
+                "DLNA track DIDL cache invalidated ratingKey=%s object_id=%s (stale URL)",
+                rating_key,
+                stale_object_id,
             )
+            await self._drop_cached_stream(rating_key, object_id=stale_object_id)
 
         album_title = getattr(track, "parentTitle", None)
         track_title = getattr(track, "title", None)

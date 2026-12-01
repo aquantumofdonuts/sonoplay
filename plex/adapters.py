@@ -57,6 +57,8 @@ import aiohttp
 from dotmap import DotMap
 from starlette.datastructures import QueryParams
 
+from dlna.sm6_control import sm6_transport_key_pressed
+from dlna.sm6_simple_remote import KEY_PLAY_PAUSE
 from plex.play_queue import PlayQueue
 from utils import parse_timedelta, convert_volume, g, pms_header, extract_value
 from settings import settings
@@ -3642,8 +3644,9 @@ class PlexDlnaAdapter(object):
         self._sm6_mark_outbound_activity()
         self._sm6_note_playback_start()
         logger.info("%s SM6 ensure_ready: power + Media Player source", self.dlna.name)
-        await sm6.ensure_power_on()
-        await sm6.ensure_media_player_source()
+        woke_from_idle = await sm6.ensure_power_on()
+        # IDLE leave may keep source id 10 while QueueFolder won't autoplay until re-armed.
+        await sm6.ensure_media_player_source(force=woke_from_idle)
         self._sm6_last_audio_source = AUDIO_SOURCE_MEDIA_PLAYER
 
         if preserved_level is not None:
@@ -4890,6 +4893,10 @@ class PlexDlnaAdapter(object):
                 append_count,
             )
             await self._sm6_realign_plex_queue_with_sm6()
+            # Measured: after REPLACE+APPEND from IDLE, transport stays STOPPED even if
+            # an early post-REPLACE kick briefly started play — re-check once the queue is full.
+            if not paused:
+                await self._sm6_start_if_stopped()
             self._sm6_wake_waiters()
         except asyncio.CancelledError:
             logger.debug("%s SM6 playlist tail fill cancelled", self.dlna.name)
@@ -4961,6 +4968,27 @@ class PlexDlnaAdapter(object):
         if paused:
             await self._sm6_pause()
             return
+        await self._sm6_start_if_stopped()
+
+    async def _sm6_start_if_stopped(self) -> None:
+        # SM6 woken from IDLE accepts QueueFolder but stays STOPPED, and AVTransport
+        # Play returns 500. PLAY_PAUSE toggles, so only press it on a STOPPED device.
+        targets = await self._sm6_target_devices()
+        for device in targets or [self.dlna]:
+            try:
+                info = await device.GetTransportInfo()
+            except Exception as exc:
+                logger.debug("%s SM6 post-QueueFolder transport check: %s", device.name, exc)
+                continue
+            state = str(extract_value(getattr(info, "CurrentTransportState", None), "") or "")
+            if state.upper() != "STOPPED":
+                continue
+            logger.info(
+                "%s SM6 STOPPED after QueueFolder — start via KeyPressed PLAY_PAUSE",
+                device.name,
+            )
+            self._sm6_mark_outbound_activity()
+            await sm6_transport_key_pressed(device, KEY_PLAY_PAUSE)
 
     async def _sm6_realign_plex_queue_with_sm6(self) -> None:
         # PLAY_NOW / PLAY_FROM_HERE may leave prior SM6 items in place — rebuild Plex

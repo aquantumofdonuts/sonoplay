@@ -465,11 +465,14 @@ class Sm6Control:
     async def get_power_state(self) -> str | None:
         return await self._read_power_state_unlocked()
 
-    async def ensure_power_on(self) -> None:
-        """Wake the SM6 from IDLE when Plex connects or starts playback."""
+    async def ensure_power_on(self) -> bool:
+        """Wake the SM6 from IDLE when Plex connects or starts playback.
+
+        Returns True when SetPowerState ON was sent (caller should re-arm Media Player).
+        """
         state = await self._read_power_state_unlocked()
         if state != "IDLE":
-            return
+            return False
         logger.info("SM6 SetPowerState ON (was IDLE)")
         await self._post(
             reciva_radio_invoke_url(self._description_url),
@@ -477,6 +480,7 @@ class Sm6Control:
             SET_POWER_STATE_ACTION,
             label="SetPowerState ON",
         )
+        return True
 
     async def _read_current_audio_source_id(self) -> int | None:
         xml = await self._post(
@@ -490,21 +494,30 @@ class Sm6Control:
     async def get_current_audio_source_id(self) -> int | None:
         return await self._read_current_audio_source_id()
 
-    async def ensure_media_player_source(self) -> None:
+    async def ensure_media_player_source(self, *, force: bool = False) -> None:
         """Switch to UPnP push audio source (id 10, AUDIO_SOURCE_MEDIA_PLAYER).
 
         Without this, AVTransport reflects the native SM6 Plex browser state
         (first track in the DLNA library), not the QueueFolder queue.
+
+        After IDLE→ON the device may still report source 10 while Media Player
+        is not armed for QueueFolder — pass force=True to re-select + KEY_INFO.
         """
         current = await self._read_current_audio_source_id()
-        if current == AUDIO_SOURCE_MEDIA_PLAYER:
+        if current == AUDIO_SOURCE_MEDIA_PLAYER and not force:
             logger.debug("SM6 already on Media Player source (%s)", AUDIO_SOURCE_MEDIA_PLAYER)
             return
-        logger.info(
-            "SM6 switching audio source %s -> Media Player (%s)",
-            current,
-            AUDIO_SOURCE_MEDIA_PLAYER,
-        )
+        if force and current == AUDIO_SOURCE_MEDIA_PLAYER:
+            logger.info(
+                "SM6 re-arming Media Player source (%s) after power wake",
+                AUDIO_SOURCE_MEDIA_PLAYER,
+            )
+        else:
+            logger.info(
+                "SM6 switching audio source %s -> Media Player (%s)",
+                current,
+                AUDIO_SOURCE_MEDIA_PLAYER,
+            )
         await self._post(
             reciva_radio_invoke_url(self._description_url),
             build_set_audio_source_by_number_body(AUDIO_SOURCE_MEDIA_PLAYER),

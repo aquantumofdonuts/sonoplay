@@ -147,24 +147,17 @@ def sm6_power_transition_should_clear_playlist(
     previous: str | None,
     current: str | None,
 ) -> bool:
-    """True when a power transition should clear the SM6 playlist (like Plex STOP).
+    """True when power leaves ON for OFF/IDLE (clear like Plex STOP).
 
-    ON → OFF/IDLE, or OFF/IDLE → ON (missed sleep). Unchanged / unknown / first
-    poll while already ON does not clear.
+    IDLE/OFF → ON must not clear: playMedia wakes the device from IDLE and a
+    clear there deletes the queue mid-enqueue. Connect already clears when the
+    device is discovered IDLE/OFF.
     """
     if current is None or previous is None:
         return False
     if previous == current:
         return False
-    prev_off = previous in _POWER_OFF_LIKE
-    curr_off = current in _POWER_OFF_LIKE
-    prev_on = previous == _POWER_ON
-    curr_on = current == _POWER_ON
-    if prev_on and curr_off:
-        return True
-    if prev_off and curr_on:
-        return True
-    return False
+    return previous == _POWER_ON and current in _POWER_OFF_LIKE
 
 
 def sm6_connect_should_rebuild_from_playlist(

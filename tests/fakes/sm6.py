@@ -47,6 +47,8 @@ class FakeSm6:
     power: str = "ON"
     audio_source: int = 10
     navigator_id: str = "nav-test"
+    # Real SM6 woken from IDLE accepts PLAY_NOW/REPLACE but stays STOPPED.
+    queue_folder_autoplays: bool = True
     delay_seconds: float = 0.0
     fail_labels: set[str] = field(default_factory=set)
     timeout_labels: set[str] = field(default_factory=set)
@@ -105,7 +107,8 @@ class FakeSm6:
         if action in {"PLAY_NOW", "REPLACE", "PLAY_FROM_HERE"}:
             if action != "PLAY_FROM_HERE":
                 self.playlist = [f"item-{len(self.playlist) + 1}"]
-            self.transport = "PLAYING"
+            if self.queue_folder_autoplays:
+                self.transport = "PLAYING"
         elif action == "APPEND":
             self.playlist.append(f"item-{len(self.playlist) + 1}")
         elif action == "PLAY_NEXT":
@@ -133,9 +136,9 @@ class FakeSm6:
         if label in {"RegisterNamedNavigator", "RegisterNavigator"}:
             return f"<RetNavigatorId>{self.navigator_id}</RetNavigatorId>"
         if label == "GetPowerState":
-            return f"<PowerState>{self.power}</PowerState>"
+            return f"<RetPowerStateValue>{self.power}</RetPowerStateValue>"
         if label == "GetAudioSourceByNumber":
-            return f"<CurrentAudioSource>{self.audio_source}</CurrentAudioSource>"
+            return f"<RetAudioSourceValue>{self.audio_source}</RetAudioSourceValue>"
         if label == "GetPlaylistLength":
             return f"<PlaylistLength>{len(self.playlist)}</PlaylistLength>"
         if label in {"GetMediaQueueIndex", "GetCurrentPlaylistTrack"}:
