@@ -167,7 +167,7 @@ class PlexLib(object):
 class DlnaState(object):
     changing_attrs = ("state", "volume", "elapsed", "current_uri", "current_track_duration", "muted")
 
-    def __init__(self, adapter, state_change_callback=None):
+    def __init__(self, adapter, state_change_callback=None, autostart=True):
         self.adapter = adapter
         self.dlna = adapter.dlna
         self._state = None
@@ -186,7 +186,8 @@ class DlnaState(object):
         self._check_all_next_loop = False
         self.looping_wait_event: asyncio.Event = None
         self.last_access_time = datetime.now(timezone.utc)
-        self.start_looping()
+        if autostart:
+            self.start_looping()
 
     def start_looping(self):
         if self.looping_thread is not None and self.looping_thread.is_alive():
@@ -521,7 +522,6 @@ class PlexDlnaAdapter(object):
         if not self.plex_lib.client_identifier:
             self.plex_lib.client_identifier = self.dlna.uuid
         self.queue = None
-        self.state: DlnaState = DlnaState(self, self.state_changed_callback)
         self.shuffle = 0
         self.plex_bind_token = settings.get_token_for_uuid(self.dlna.uuid)
         self.no_notice = False
@@ -559,6 +559,8 @@ class PlexDlnaAdapter(object):
         # Premature STOPPED filtering (LMS-uPnP #63, go2tv #43)
         self._seen_playing_since_operation = False
         self._operation_start_time: Optional[float] = None
+        self.state: DlnaState = DlnaState(self, self.state_changed_callback, autostart=False)
+        self.state.start_looping()
 
     async def _with_no_notice(self, coro):
         """Wrap a coroutine so no_notice is True while it runs on the main loop."""
