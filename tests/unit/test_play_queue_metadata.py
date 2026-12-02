@@ -50,6 +50,32 @@ def test_metadata_for_direct_play_track_uses_container_mime_type():
     assert "<upnp:album>My Album</upnp:album>" in metadata
 
 
+def test_metadata_for_direct_play_wmav2_uses_wma_mime_type():
+    queue = _make_queue()
+    track = _track(Media=[{
+        "container": "asf",
+        "audioCodec": "wmav2",
+        "Part": [{"container": "asf", "key": "/x"}],
+    }])
+
+    metadata = queue.metadata_for_track(track, "http://host/stream.wma", force_transcode=False)
+
+    assert 'protocolInfo="http-get:*:audio/x-ms-wma:DLNA.ORG_OP=01"' in metadata
+
+
+def test_metadata_for_direct_play_unknown_codec_keeps_container_fallback():
+    queue = _make_queue()
+    track = _track(Media=[{
+        "container": "asf",
+        "audioCodec": "unknown",
+        "Part": [{"container": "asf", "key": "/x"}],
+    }])
+
+    metadata = queue.metadata_for_track(track, "http://host/stream.asf", force_transcode=False)
+
+    assert 'protocolInfo="http-get:*:audio/mpeg:DLNA.ORG_OP=01"' in metadata
+
+
 def test_metadata_for_transcoded_track_always_uses_mpeg():
     """Transcoded tracks are always served as audio/mpeg by Plex's universal
     transcode endpoint (see build_transcode_url), regardless of the source

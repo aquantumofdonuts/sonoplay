@@ -143,6 +143,10 @@ CONTAINER_MIME_TYPES = {
 
 DEFAULT_AUDIO_MIME_TYPE = "audio/mpeg"
 
+AUDIO_CODEC_MIME_TYPES = {
+    "wmav2": "audio/x-ms-wma",
+}
+
 
 def mime_type_for_container(container: str | None) -> str:
     """Map a Plex Media/Part container string to a DLNA-friendly MIME type.
@@ -154,6 +158,14 @@ def mime_type_for_container(container: str | None) -> str:
     if not container:
         return DEFAULT_AUDIO_MIME_TYPE
     return CONTAINER_MIME_TYPES.get(str(container).strip().lower(), DEFAULT_AUDIO_MIME_TYPE)
+
+
+def mime_type_for_media(container: str | None, audio_codec: str | None = None) -> str:
+    """Prefer a recognized audio codec, falling back to the container mapping."""
+    codec = str(audio_codec or "").strip().lower()
+    if codec in AUDIO_CODEC_MIME_TYPES:
+        return AUDIO_CODEC_MIME_TYPES[codec]
+    return mime_type_for_container(container)
 
 
 def _format_didl_duration(duration_ms) -> str | None:

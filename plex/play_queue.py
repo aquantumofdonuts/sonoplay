@@ -6,7 +6,7 @@ import math
 
 logger = logging.getLogger(__name__)
 
-from utils import g, build_didl_lite_metadata, mime_type_for_container, DEFAULT_AUDIO_MIME_TYPE
+from utils import g, build_didl_lite_metadata, mime_type_for_media, DEFAULT_AUDIO_MIME_TYPE
 from settings import settings
 
 UNLIMITED = math.inf
@@ -257,7 +257,8 @@ class PlayQueue(object):
             if media is not None and hasattr(media, 'Part') and media.Part:
                 part = media.Part[0]
             container = getattr(part, 'container', None) or getattr(media, 'container', None)
-            mime_type = mime_type_for_container(container)
+            audio_codec = getattr(media, 'audioCodec', None) or getattr(part, 'audioCodec', None)
+            mime_type = mime_type_for_media(container, audio_codec)
 
         return build_didl_lite_metadata(
             item_id=getattr(track, 'ratingKey', None),
