@@ -124,6 +124,10 @@ class Settings(BaseSettings):
     dlna_subscribe_timeout: int = 120   # DLNA event subscription timeout
     adapter_idle_interval: int = 60     # Seconds between state checks when idle
     pin_cache_max_size: int = 100       # Maximum cached Plex PIN login entries
+    # Override the PMS address used in stream / API URLs (PlexLib.build_url).
+    # Needed when *.plex.direct DNS is blocked or hairpin NAT is unavailable.
+    # Set to the PMS LAN host (e.g. PMS_ADDRESS=<pms-host>) to force plain HTTP.
+    pms_address: str | None = None
     log_level: str = "INFO"
     plex_dlna_device_url: str | None = None
     plex_dlna_port: int | None = None

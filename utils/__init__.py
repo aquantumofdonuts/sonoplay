@@ -85,9 +85,21 @@ def unescape_xml(xml):
     return unescape(xml.decode())
 
 
+# Match CDATA and comments first so their literal ampersands stay intact.
+_BARE_AMPERSAND_RE = re.compile(
+    r'(<!\[CDATA\[.*?\]\]>|<!--.*?-->)|&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9a-fA-F]+);)',
+    flags=re.DOTALL,
+)
+
+
+def escape_bare_ampersands(xml: str) -> str:
+    """Escape raw ampersands in markup and text sent by some renderers."""
+    return _BARE_AMPERSAND_RE.sub(lambda match: match.group(1) or '&amp;', xml)
+
+
 def xml2dict(xml):
     if not isinstance(xml, str):
-        xml = unescape_xml(xml)
+        xml = escape_bare_ampersands(unescape_xml(xml))
     parsed = xmltodict.parse(xml,
                              process_namespaces=True,
                              namespaces={
@@ -95,7 +107,13 @@ def xml2dict(xml):
                                  UPNP_RC_SERVICE_TYPE: None,
                                  "http://schemas.xmlsoap.org/soap/envelope/": None,
                                  "urn:schemas-upnp-org:event-1-0": None,
-                                 "urn:schemas-upnp-org:metadata-1-0/AVT/": None
+                                 "urn:schemas-upnp-org:metadata-1-0/AVT/": None,
+                                 # SOAP Fault detail namespace for UPnPError (errorCode /
+                                 # errorDescription). Without this, xmltodict prefixes those
+                                 # keys with the full namespace URI, so callers looking up
+                                 # fault.detail.UPnPError never find it and the real error
+                                 # code/description silently disappear.
+                                 "urn:schemas-upnp-org:control-1-0": None,
                              })
     return DotMap(parsed)
 
