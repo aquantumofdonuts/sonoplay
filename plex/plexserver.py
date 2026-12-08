@@ -1127,7 +1127,11 @@ async def timeline_poll(request: Request,
         adapter = await adapter_by_device(device, request.query_params)
         # Detached: answer disconnected immediately — do not wait=1 / volume sync /
         # PMS notify, or Plexamp stays bound to SM6 without a usable timeline.
-        if getattr(adapter, "_sm6_plex_clients_detached", False):
+        if hasattr(adapter, "_sm6_plex_detach_active"):
+            detached = adapter._sm6_plex_detach_active()
+        else:
+            detached = getattr(adapter, "_sm6_plex_clients_detached", False)
+        if detached:
             msg = TIMELINE_DISCONNECTED.format(command_id=commandID)
             return await build_response(msg, device=device, headers=timeline_poll_headers(device))
         if adapter._is_sm6_renderer() and not await adapter._sm6_should_skip_volume_poll():

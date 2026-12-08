@@ -191,7 +191,11 @@ class SubscribeManager(object):
         if adapter.no_notice:
             return None
         # Poll clients never see notify_device_disconnected (push-only); honor latch here.
-        if getattr(adapter, "_sm6_plex_clients_detached", False):
+        if hasattr(adapter, "_sm6_plex_detach_active"):
+            detached = adapter._sm6_plex_detach_active()
+        else:
+            detached = getattr(adapter, "_sm6_plex_clients_detached", False)
+        if detached:
             logger.debug(
                 "timeline disconnected for %s (external source latch)",
                 getattr(device, "name", device),

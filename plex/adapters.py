@@ -1214,6 +1214,7 @@ class PlexDlnaAdapter(object):
         self._sm6_last_play_media: tuple[tuple, float] | None = None
         # Latch so /player/timeline/poll returns disconnected="1" (push-only notify is not enough).
         self._sm6_plex_clients_detached = False
+        self._sm6_detach_armed_at: float | None = None
         self._sm6_last_plex_playlist_fingerprint: tuple | None = None
         # Content-only mirror (track_id sequence) — facade edits vs cursor advances.
         self._sm6_mirrored_content_fingerprint: tuple | None = None
@@ -1751,6 +1752,7 @@ class PlexDlnaAdapter(object):
                 # re-arm attach or Plex Windows cannot reconnect without playMedia.
                 if current == AUDIO_SOURCE_MEDIA_PLAYER:
                     self._sm6_plex_clients_detached = False
+                    self._sm6_detach_armed_at = None
                     logger.info(
                         "%s SM6 audio source %s — clearing detach latch (Media Player again)",
                         self.dlna.name,
@@ -1775,6 +1777,7 @@ class PlexDlnaAdapter(object):
         self._sm6_sonoplay_owned_playback = False
         self._sm6_relinquished_control = True
         self._sm6_plex_clients_detached = True
+        self._sm6_detach_armed_at = time.monotonic()
         self._suppress_auto_next = True
         self._sm6_plex_play_in_progress = False
         self._sm6_clear_optimistic_play()
@@ -2053,6 +2056,7 @@ class PlexDlnaAdapter(object):
         takeover = not self._sm6_sonoplay_owned_playback or self._sm6_relinquished_control
         self._sm6_relinquished_control = False
         self._sm6_plex_clients_detached = False
+        self._sm6_detach_armed_at = None
         self._sm6_sonoplay_owned_playback = True
         self._suppress_auto_next = False
         self._sm6_last_plex_playlist_fingerprint = None
@@ -2118,6 +2122,7 @@ class PlexDlnaAdapter(object):
         self._sm6_sonoplay_owned_playback = True
         self._sm6_relinquished_control = False
         self._sm6_plex_clients_detached = False
+        self._sm6_detach_armed_at = None
         self._sm6_last_plex_playlist_fingerprint = None
 
     def _sm6_publish_track_change(self, track, *, uri: str | None = None) -> None:
@@ -3507,6 +3512,28 @@ class PlexDlnaAdapter(object):
         for entry in list(self.wait_state_change_events):
             entry["event"].set()
 
+    def _sm6_plex_detach_active(self) -> bool:
+        """True while the detach latch still forces TIMELINE_DISCONNECTED for clients.
+
+        Expires from arm time after settings.subscriber_ttl_seconds so a reconnect
+        hours later is not stuck waiting for unsubscribe to clear the latch.
+        """
+        if not self._sm6_plex_clients_detached:
+            return False
+        armed_at = self._sm6_detach_armed_at
+        if armed_at is not None and (time.monotonic() - armed_at) >= settings.subscriber_ttl_seconds:
+            self._sm6_plex_clients_detached = False
+            self._sm6_detach_armed_at = None
+            logger.info(
+                "%s SM6 clearing detach latch (%s) — no Media Player reclaim",
+                self.dlna.name,
+                "detach_idle_expired",
+            )
+            for entry in list(self.wait_state_change_events):
+                entry["event"].set()
+            return False
+        return True
+
     async def _sm6_clear_plex_detach_latch(self, reason: str) -> None:
         """Allow Plex clients to attach again without reclaiming Media Player source.
 
@@ -3517,6 +3544,7 @@ class PlexDlnaAdapter(object):
         if not self._sm6_plex_clients_detached:
             return
         self._sm6_plex_clients_detached = False
+        self._sm6_detach_armed_at = None
         logger.info(
             "%s SM6 clearing detach latch (%s) — no Media Player reclaim",
             self.dlna.name,
@@ -3640,6 +3668,7 @@ class PlexDlnaAdapter(object):
 
         self._sm6_relinquished_control = False
         self._sm6_plex_clients_detached = False
+        self._sm6_detach_armed_at = None
         self._sm6_sonoplay_owned_playback = True
         self._sm6_mark_outbound_activity()
         self._sm6_note_playback_start()
