@@ -13,7 +13,8 @@ def test_build_url_uses_pms_address_http_override(settings_override):
     url = lib.build_url("/library/metadata/1")
 
     assert url.startswith(f"http://{FAKE_HOST_IP}:32400/library/metadata/1")
-    assert "X-Plex-Token=test-token" in url
+    assert "X-Plex-Token=" in url
+    assert lib.token in url
     assert "plex.direct" not in url
 
 
