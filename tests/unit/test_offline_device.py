@@ -40,3 +40,37 @@ def test_removal_never_recreates_an_adapter_or_removes_a_replacement():
         asyncio.run(main())
     """
     subprocess.run([sys.executable, "-c", textwrap.dedent(script)], check=True)
+
+
+def test_notify_acknowledges_truncation_and_delivers_next_valid_event():
+    script = """
+        import asyncio
+        from unittest.mock import AsyncMock, Mock, patch
+
+        import httpx
+        import plex.plexserver as server
+
+        async def main():
+            target = "/dlna/callback/01234567-89ab-cdef-0123-456789abcdef"
+            adapter = Mock()
+            valid = b"<propertyset><property><LastChange><Event/></LastChange></property></propertyset>"
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.s), base_url="http://localhost") as client:
+                with (
+                    patch.object(server, "get_device_by_uuid", new_callable=AsyncMock) as find,
+                    patch.object(server, "adapter_by_device", AsyncMock(return_value=adapter)),
+                    patch.object(server.logger, "warning") as warning,
+                ):
+                    response = await client.request("NOTIFY", target, content=b"<propertyset><property>")
+                    assert response.status_code == 200
+                    warning.assert_called_once()
+                    find.assert_not_awaited()
+                    adapter.update_state.assert_not_called()
+                    assert (await client.request("NOTIFY", target, content=valid)).status_code == 200
+                    adapter.update_state.assert_called_once()
+                    find.return_value = None
+                    assert (await client.request("NOTIFY", target, content=valid)).status_code == 200
+                    adapter.update_state.assert_called_once()
+
+        asyncio.run(main())
+    """
+    subprocess.run([sys.executable, "-c", textwrap.dedent(script)], check=True)

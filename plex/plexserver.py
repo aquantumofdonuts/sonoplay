@@ -19,6 +19,7 @@
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 
+from xml.parsers.expat import ExpatError
 from collections import OrderedDict
 
 from fastapi import FastAPI, Request, Header, Query, HTTPException, Form
@@ -723,15 +724,21 @@ async def link_device(request: Request,
 @s.api_route("/dlna/callback/{uuid}", methods=["NOTIFY"])
 async def dlna_subscribe(request: Request, uuid: str):
     require_valid_uuid(uuid)
-    adapter = await adapter_by_device(await get_device_by_uuid(uuid))
-    b = await request.body()
-    info = xml2dict(b)
+    body = await request.body()
+    try:
+        info = xml2dict(body)
+    except (ExpatError, UnicodeDecodeError):
+        logger.warning("Ignoring malformed DLNA event for %s", uuid)
+        return Response(status_code=200)
     # Some renderers send events without a LastChange variable (the OPPO
     # does after each SUBSCRIBE). There's nothing to update then.
     prop = info.propertyset.property if info.propertyset else None
-    if adapter is not None and isinstance(prop, dict) and prop.get("LastChange"):
-        adapter.update_state(info)
-    return ""
+    if isinstance(prop, dict) and prop.get("LastChange"):
+        device = await get_device_by_uuid(uuid)
+        if device is not None:
+            adapter = await adapter_by_device(device)
+            adapter.update_state(info)
+    return Response(status_code=200)
 
 
 @s.get("/player/playback/playMedia")
