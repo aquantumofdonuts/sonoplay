@@ -22,7 +22,7 @@ Plexamp -> SonoPlay -> DLNA/UPnP speaker
 - Plex device registration via Plex.tv link flow
 - Playback command translation (play, pause, seek, queue navigation)
 - Virtual device groups for multi-room playback
-- Web UI for linking and device management
+- Web UI for linking and device management. Choose **Ignore** on a renderer to stop polling and advertising it. Use **Ignored devices → Restore** to make it available on rediscovery.
 - Docker-first deployment
 
 ## Quick Start

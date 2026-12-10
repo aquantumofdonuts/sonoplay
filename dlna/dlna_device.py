@@ -459,7 +459,7 @@ class DlnaDevice(object):
         self.retired = False
         self.gdm = None
 
-    async def get_data(self):
+    async def get_data(self, *, restoring_uuid=None):
         if self.info is None:
             async with g.http.get(self.location_url) as response:
                 if response.ok:
@@ -528,6 +528,8 @@ class DlnaDevice(object):
             url = urlparse(self.location_url)
             self.ip = url.hostname
             self.name = settings.dlna_name_alias(self.uuid, self.name, self.ip)
+            if self.uuid != restoring_uuid and self.uuid in settings.datastore.ignored_devices():
+                return
             await self.get_volume_info()
             await asyncio.gather(*[s.get_spec() for s in self.services.values()])
 
@@ -613,6 +615,8 @@ class DlnaDevice(object):
         return await service.subscribe(timeout_sec=timeout_sec)
 
     async def loop_subscribe(self, service_type: str = UPNP_AVT_SERVICE_TYPE, timeout_sec=120):
+        if self.retired:
+            return
         service = self._get_service(service_type)
         if service.subscribed:
             return

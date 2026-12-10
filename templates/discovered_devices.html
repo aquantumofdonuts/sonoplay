@@ -67,6 +67,10 @@
         <p>Scanning for devices...</p>
     </div>
 </div>
+<details id="ignoredSection" hidden>
+    <summary>Ignored devices</summary>
+    <ul id="ignoredDevices"></ul>
+</details>
 {% endblock %}
 
 {% block scripts %}
@@ -79,10 +83,44 @@
         try {
             const response = await fetch('/api/devices');
             const data = await response.json();
+            renderIgnoredDevices(data.ignored_devices || []);
             return data.devices || [];
         } catch (error) {
             console.error('Error fetching devices:', error);
             return [];
+        }
+    }
+
+    function renderIgnoredDevices(devices) {
+        const section = document.getElementById('ignoredSection');
+        const list = document.getElementById('ignoredDevices');
+        section.hidden = devices.length === 0;
+        // Keep the focused Restore button in place between polling cycles.
+        const snapshot = JSON.stringify(devices);
+        if (list.dataset.snapshot === snapshot) return;
+        list.dataset.snapshot = snapshot;
+        list.replaceChildren();
+        for (const device of devices) {
+            const item = document.createElement('li');
+            const restore = document.createElement('button');
+            restore.className = 'control-btn';
+            restore.textContent = 'Restore';
+            restore.setAttribute('aria-label', 'Restore ' + device.name);
+            restore.addEventListener('click', () => setIgnored(device.uuid, false));
+            item.append(device.name + ' ', restore);
+            list.append(item);
+        }
+    }
+
+    async function setIgnored(uuid, ignored) {
+        try {
+            const response = await fetch('/api/devices/' + encodeURIComponent(uuid) + '/ignored', {
+                method: ignored ? 'PUT' : 'DELETE'
+            });
+            if (!response.ok) throw new Error('Device update failed');
+            await refreshDevices();
+        } catch (error) {
+            Swal.fire('Error', 'Could not update this device. Please try again.', 'error');
         }
     }
 
@@ -221,6 +259,7 @@
                 ${nowPlayingHtml}
                 <div class="device-controls">
                     ${actionButton}
+                    <button class="control-btn" data-action="ignore" aria-label="Ignore ${safeName}">Ignore</button>
                     <button class="icon-btn" data-action="edit" title="Edit" aria-label="Edit device name">
                         <i class="fas fa-pen"></i>
                     </button>
@@ -338,6 +377,7 @@
         const device = lastFetchedDevices.find(d => d.uuid === uuid);
         switch (actionEl.dataset.action) {
             case 'details': showDeviceDetails(uuid); break;
+            case 'ignore': setIgnored(uuid, true); break;
             case 'link': checkLinked(uuid); break;
             case 'relink': relinkDevice(uuid); break;
             case 'edit': editDeviceName(uuid, device ? device.name : ''); break;
