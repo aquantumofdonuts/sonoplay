@@ -21,5 +21,6 @@
 !templates/
 !static/
 
-# Exclude Python bytecache from whitelisted dirs
+# Exclude local build artifacts from whitelisted dirs
 **/__pycache__/
+**/*.egg-info/
