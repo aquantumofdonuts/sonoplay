@@ -3,6 +3,36 @@ import sys
 import textwrap
 
 
+def test_adapter_starts_state_loop_after_initialization():
+    script = """
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import plex.adapters as adapters
+        from plex.adapters import DlnaState, PlexDlnaAdapter
+
+        async def main():
+            renderer = SimpleNamespace(uuid="renderer-id", name="renderer", model="model")
+            adapters.settings = SimpleNamespace(
+                get_token_for_uuid=lambda _uuid: None,
+                get_device_stats=lambda _uuid: {},
+            )
+
+            def assert_initialized(state):
+                adapter = state.adapter
+                assert adapter.state is state
+                assert adapter._active_operation_id == 0
+                assert adapter._active_operation_event is None
+
+            with patch.object(DlnaState, "start_looping", assert_initialized):
+                PlexDlnaAdapter(renderer)
+
+        asyncio.run(main())
+    """
+    subprocess.run([sys.executable, "-c", textwrap.dedent(script)], check=True)
+
+
 def test_track_switch_settles_when_renderer_continues_playing():
     # Run the real polling code in a fresh process to avoid dependencies
     # replaced by other tests during collection.
