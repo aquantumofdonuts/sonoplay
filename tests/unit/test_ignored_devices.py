@@ -19,7 +19,7 @@ def test_ignore_and_restore_persist_and_control_renderer_discovery(tmp_path):
             uuid = "01234567-89ab-cdef-0123-456789abcdef"
             path = f"/api/devices/{uuid}/ignored"
             location = "http://renderer.example/description.xml"
-            async def describe(device):
+            async def describe(device, *, restoring_uuid=None):
                 device.uuid = uuid
                 device.name = "Kitchen"
             device = DlnaDevice(location)
@@ -27,6 +27,9 @@ def test_ignore_and_restore_persist_and_control_renderer_discovery(tmp_path):
             settings.set_token_for_uuid(uuid, "existing-link")
             settings.location_url = location
             server.devices.append(device)
+            # Schedule the real subscription coroutine, then retire its renderer
+            # before the event loop gets an opportunity to start it.
+            queued = asyncio.create_task(device.loop_subscribe())
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.s), base_url="http://localhost") as client:
                 with (
                     patch.object(DlnaDevice, "get_data", describe),
@@ -36,6 +39,7 @@ def test_ignore_and_restore_persist_and_control_renderer_discovery(tmp_path):
                 ):
                     assert (await client.put(path)).status_code == 204
                     assert (await client.put(path)).status_code == 204
+                    await asyncio.wait_for(queued, timeout=1)
                     assert not server.devices
                     object.__setattr__(settings, "_data_cache", None)  # Reload saved configuration
                     listing = (await client.get("/api/devices")).json()
@@ -45,6 +49,10 @@ def test_ignore_and_restore_persist_and_control_renderer_discovery(tmp_path):
                     factory.assert_not_awaited()
                     gdm.assert_not_called()
                     assert (await client.get("/resources", headers={"X-Plex-Target-Client-Identifier": uuid})).status_code == 404
+                    with patch.object(DlnaDevice, "get_data", AsyncMock(side_effect=OSError("offline"))):
+                        assert (await client.delete(path)).status_code == 503
+                    object.__setattr__(settings, "_data_cache", None)
+                    assert settings.datastore.ignored_devices() == {uuid: "Kitchen"}
                     assert (await client.delete(path)).status_code == 204
                     assert (await client.delete(path)).status_code == 204
                     assert [d.uuid for d in server.devices] == [uuid]

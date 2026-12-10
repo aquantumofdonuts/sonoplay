@@ -130,14 +130,14 @@ _DISCOVERY_ERROR_TTL = 600
 _discovery_errors: OrderedDict[str, tuple[int, float]] = OrderedDict()
 
 
-async def on_new_dlna_device(location_url):
+async def on_new_dlna_device(location_url, *, restoring_uuid=None):
     logger.debug("got new dlna device location url %s", location_url)
     for d in devices:
         if d.location_url == location_url:
-            return
+            return d.uuid
     device = DlnaDevice(location_url)
     try:
-        await device.get_data()
+        await device.get_data(restoring_uuid=restoring_uuid)
     except Exception as exc:
         message = str(exc) or exc.__class__.__name__
         signature = hash((type(exc), message))
@@ -158,18 +158,25 @@ async def on_new_dlna_device(location_url):
             _discovery_errors.popitem(last=False)
         return
     _discovery_errors.pop(location_url, None)
-    if device.uuid in settings.datastore.ignored_devices():
+    if restoring_uuid is not None and device.uuid != restoring_uuid:
+        return
+    if device.uuid != restoring_uuid and device.uuid in settings.datastore.ignored_devices():
         return
     if any(existing.uuid == device.uuid for existing in devices):
-        return
+        return device.uuid
     logger.info("got new dlna device from %s", device.name)
-    asyncio.create_task(device.loop_subscribe(), name=f"dlna sub {device.name}")
     devices.append(device)
-    adapter = await adapter_by_device(device)
-    settings.mark_device_status(device.uuid, "online")
-    adapter.start_plex_tv_notify()
-    device.gdm = PlexGDM(device)
-    device.gdm.run()
+    try:
+        adapter = await adapter_by_device(device)
+        settings.mark_device_status(device.uuid, "online")
+        device.gdm = PlexGDM(device)
+        device.gdm.run()
+        adapter.start_plex_tv_notify()
+        asyncio.create_task(device.loop_subscribe(), name=f"dlna sub {device.name}")
+    except (Exception, asyncio.CancelledError):
+        await device.remove_self()
+        raise
+    return device.uuid
 
 
 dlna_discover = DlnaDiscover(on_new_dlna_device)
@@ -578,11 +585,13 @@ async def restore_device(uuid: str):
     require_valid_uuid(uuid)
     async with _ignore_change_lock:
         if uuid in settings.datastore.ignored_devices():
-            settings.datastore.set_device_ignored(uuid, None)
             # Automatic discovery will pick it up on the next SSDP announcement.
             # A manual installation only checks its configured URL at startup.
             if settings.location_url:
-                await on_new_dlna_device(settings.location_url)
+                restored = await on_new_dlna_device(settings.location_url, restoring_uuid=uuid)
+                if restored != uuid:
+                    raise HTTPException(503, "Renderer unavailable at its configured location")
+            settings.datastore.set_device_ignored(uuid, None)
     return Response(status_code=204)
 
 
