@@ -1,4 +1,4 @@
-name: Privacy check
+name: Check
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  private-data:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,20 +15,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Scan for private deployment data
-        run: python scripts/check_private_data.py
-
-  unit-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install test dependencies
+      - name: Install dependencies
         run: pip install -e ".[dev]"
 
-      - name: Run tests
-        run: python -m pytest tests/ -q -m "not hardware"
+      - name: Lint, dead code, private data, tests
+        run: python scripts/check.py

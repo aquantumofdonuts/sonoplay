@@ -101,12 +101,11 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Run tests and privacy scan before opening a PR:
+Run the single gate (ruff, vulture, privacy scan, tests; same as CI and pre-push) before opening a PR:
 
 ```bash
 pip install -e ".[dev]"
-python scripts/check_private_data.py
-python -m pytest tests/unit -q
+python scripts/check.py
 ```
 
 ## Contributing

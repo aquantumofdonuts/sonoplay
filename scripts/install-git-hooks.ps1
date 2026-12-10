@@ -14,4 +14,4 @@ if (-not (Test-Path -LiteralPath (Join-Path $root $hooksPath 'pre-push'))) {
 
 git config core.hooksPath $hooksPath
 Write-Host "Configured core.hooksPath=$hooksPath"
-Write-Host 'pre-push will run: python scripts/check_private_data.py'
+Write-Host 'pre-push will run: python scripts/check.py'
