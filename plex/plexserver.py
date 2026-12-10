@@ -158,18 +158,17 @@ async def on_new_dlna_device(location_url):
             _discovery_errors.popitem(last=False)
         return
     _discovery_errors.pop(location_url, None)
+    if any(existing.uuid == device.uuid for existing in devices):
+        return
     logger.info("got new dlna device from %s", device.name)
     asyncio.create_task(device.loop_subscribe(), name=f"dlna sub {device.name}")
     devices.append(device)
     adapter = await adapter_by_device(device)
     settings.mark_device_status(device.uuid, "online")
     adapter.start_plex_tv_notify()
-    gdm = PlexGDM(device)
-    gdm.run()
-    _gdm_instances.append(gdm)
+    device.gdm = PlexGDM(device)
+    device.gdm.run()
 
-
-_gdm_instances: list = []
 
 dlna_discover = DlnaDiscover(on_new_dlna_device)
 
@@ -270,13 +269,6 @@ async def on_startup():
 async def on_shutdown():
     await sub_man.stop_cleanup_task()
     sub_man.stop()
-    # Stop all GDM instances to release UDP sockets
-    for gdm in _gdm_instances:
-        try:
-            gdm.stop()
-        except Exception:
-            logger.debug("Error stopping GDM instance", exc_info=True)
-    _gdm_instances.clear()
     stop_tasks = []
     for device in devices:
         adapter = await adapter_by_device(device)
