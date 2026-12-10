@@ -1,5 +1,7 @@
 import logging
 
+import aiohttp
+
 from dotmap import DotMap
 from starlette.datastructures import URL, QueryParams
 import math
@@ -239,7 +241,20 @@ class PlayQueue(object):
         
         return self._build_stream_url(track.Media[0].Part[0].key)
 
-    def metadata_for_track(self, track, url, force_transcode=False):
+    async def playback_metadata(self, track, url, force_transcode=False):
+        supports_ranges = False
+        # Test only direct Plex library files. Never start a transcode to probe it.
+        if not force_transcode and URL(url).path.startswith("/library/parts/"):
+            try:
+                async with g.http.get(url, headers={"Range": "bytes=0-0"},
+                                      allow_redirects=False, timeout=1) as response:
+                    supports_ranges = (response.status == 206 and
+                                       response.headers.get("Content-Range", "").lower().startswith("bytes 0-0/"))
+            except (aiohttp.ClientError, TimeoutError):
+                pass  # Capability is optional. Playback can still proceed.
+        return self.metadata_for_track(track, url, force_transcode, supports_byte_ranges=supports_ranges)
+
+    def metadata_for_track(self, track, url, force_transcode=False, *, supports_byte_ranges=False):
         """
         Build DIDL-Lite CurrentURIMetaData for a track.
 
@@ -264,6 +279,7 @@ class PlayQueue(object):
             title=getattr(track, 'title', None) or 'Unknown Title',
             url=url,
             mime_type=mime_type,
+            supports_byte_ranges=supports_byte_ranges and not force_transcode,
             artist=getattr(track, 'grandparentTitle', None),
             album=getattr(track, 'parentTitle', None),
             duration_ms=getattr(track, 'duration', None),

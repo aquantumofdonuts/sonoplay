@@ -142,7 +142,6 @@ CONTAINER_MIME_TYPES = {
 }
 
 DEFAULT_AUDIO_MIME_TYPE = "audio/mpeg"
-DEFAULT_DLNA_PROTOCOL_INFO = "DLNA.ORG_OP=01"
 
 
 def mime_type_for_container(container: str | None) -> str:
@@ -173,7 +172,7 @@ def _format_didl_duration(duration_ms) -> str | None:
 
 def build_didl_lite_metadata(*, item_id, title, url, mime_type=DEFAULT_AUDIO_MIME_TYPE,
                               upnp_class="object.item.audioItem.musicTrack",
-                              artist=None, album=None, duration_ms=None) -> str:
+                              artist=None, album=None, duration_ms=None, supports_byte_ranges=False) -> str:
     """Build a minimal DIDL-Lite document for use as CurrentURIMetaData.
 
     Many DLNA renderers (Samsung soundbars/TVs in particular) reject
@@ -191,6 +190,7 @@ def build_didl_lite_metadata(*, item_id, title, url, mime_type=DEFAULT_AUDIO_MIM
     def esc(value):
         return xml_escape(str(value)) if value else ""
 
+    operations = "DLNA.ORG_OP=01" if supports_byte_ranges else "*"
     duration_attr = ""
     duration = _format_didl_duration(duration_ms)
     if duration:
@@ -208,7 +208,7 @@ def build_didl_lite_metadata(*, item_id, title, url, mime_type=DEFAULT_AUDIO_MIM
         f'<dc:title>{esc(title)}</dc:title>'
         f'{creator_tag}{artist_tag}{album_tag}'
         f'<upnp:class>{esc(upnp_class)}</upnp:class>'
-        f'<res protocolInfo="http-get:*:{esc(mime_type)}:{DEFAULT_DLNA_PROTOCOL_INFO}"'
+        f'<res protocolInfo="http-get:*:{esc(mime_type)}:{operations}"'
         f'{duration_attr}>{esc(url)}</res>'
         '</item>'
         '</DIDL-Lite>'

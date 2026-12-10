@@ -997,7 +997,7 @@ class PlexDlnaAdapter(object):
         async with self._transport_lock:
             self._transport_cancel_requested = False
             url = self.queue.url_for_track(track, force_transcode=needs_transcode)
-            metadata = self.queue.metadata_for_track(track, url, force_transcode=needs_transcode)
+            metadata = await self.queue.playback_metadata(track, url, force_transcode=needs_transcode)
             operation_id = self._start_transport_operation(url)
             self._active_operation_target_paused = paused
             try:
