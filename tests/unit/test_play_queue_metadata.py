@@ -1,4 +1,5 @@
 import sys
+import xml.etree.ElementTree as ET
 from unittest.mock import MagicMock
 
 # Prior test modules (test_adapter_stopped_state.py, test_audio_settings.py)
@@ -48,6 +49,34 @@ def test_metadata_for_direct_play_track_uses_container_mime_type():
     assert "<dc:title>My Song</dc:title>" in metadata
     assert "<upnp:artist>My Artist</upnp:artist>" in metadata
     assert "<upnp:album>My Album</upnp:album>" in metadata
+
+
+def test_metadata_for_direct_play_wmav2_uses_wma_mime_type():
+    queue = _make_queue()
+    track = _track(Media=[{
+        "container": "asf",
+        "audioCodec": "wmav2",
+        "Part": [{"container": "asf", "key": "/x"}],
+    }])
+
+    metadata = queue.metadata_for_track(track, "http://host/stream.wma", force_transcode=False)
+
+    resource = ET.fromstring(metadata).find(".//{*}res")
+    assert resource.attrib["protocolInfo"].split(":", 3)[2] == "audio/x-ms-wma"
+
+
+def test_metadata_for_direct_play_unknown_codec_keeps_container_fallback():
+    queue = _make_queue()
+    track = _track(Media=[{
+        "container": "asf",
+        "audioCodec": "unknown",
+        "Part": [{"container": "asf", "key": "/x"}],
+    }])
+
+    metadata = queue.metadata_for_track(track, "http://host/stream.asf", force_transcode=False)
+
+    resource = ET.fromstring(metadata).find(".//{*}res")
+    assert resource.attrib["protocolInfo"].split(":", 3)[2] == "audio/mpeg"
 
 
 def test_metadata_for_transcoded_track_always_uses_mpeg():
