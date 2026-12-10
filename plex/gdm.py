@@ -52,6 +52,7 @@ def get_protocol(gdm):
 class PlexGDM(object):
 
     def __init__(self, device):
+        self._endpoint_task = None
         self.server_port = settings.http_port
         self.socket = None
         self.protocol = None
@@ -111,20 +112,22 @@ class PlexGDM(object):
         self.init_socket()
         if loop is None:
             loop = asyncio.get_running_loop()
-        asyncio.create_task(loop.create_datagram_endpoint(get_protocol(self), sock=self.socket))
+        self._endpoint_task = loop.create_task(loop.create_datagram_endpoint(get_protocol(self), sock=self.socket))
 
     def stop(self):
+        if self._endpoint_task is not None and not self._endpoint_task.done():
+            self._endpoint_task.cancel()
         if self.protocol and getattr(self.protocol, "transport", None):
             try:
                 self.protocol.transport.close()
             except Exception as e:
                 logger.debug("Expected cleanup error closing transport: %s", e)
-        if self.socket:
+        elif self.socket:
             try:
                 self.socket.close()
             except Exception as e:
                 logger.debug("Expected cleanup error closing socket: %s", e)
-            self.socket = None
+        self.socket = None
         self.protocol = None
 
 

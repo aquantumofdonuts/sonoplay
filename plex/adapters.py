@@ -60,6 +60,8 @@ def _persist_stats(fn, *args):
 async def adapter_by_device(device, query_params: QueryParams = None):
     """Get or create adapter for device with thread-safe access."""
     async with _adapters_lock:
+        if getattr(device, "retired", False) is True:
+            raise aiohttp.ClientConnectionError("Renderer has gone offline")
         a = adapters.get(device.uuid, None)
         if a is None:
             a = PlexDlnaAdapter(device, query_params)
@@ -72,7 +74,7 @@ async def adapter_by_device(device, query_params: QueryParams = None):
 async def remove_adapter(adapter):
     """Remove an adapter and clean up its resources."""
     async with _adapters_lock:
-        if adapter.dlna.uuid in adapters:
+        if adapters.get(adapter.dlna.uuid) is adapter:
             # Cancel the Plex.tv registration task
             plex_tv_task = getattr(adapter, '_plex_tv_task', None)
             if plex_tv_task is not None and not plex_tv_task.done():
@@ -190,6 +192,8 @@ class DlnaState(object):
             self.start_looping()
 
     def start_looping(self):
+        if self._thread_should_stop:
+            return
         if self.looping_thread is not None and self.looping_thread.is_alive():
             return
         if self.looping_thread is not None and not self.looping_thread.is_alive():
@@ -446,7 +450,8 @@ class DlnaState(object):
                 check_count += 1
                 if check_count > one_batch_count:
                     check_count = 0
-                await self.wait_for_next_loop()
+                if not self._thread_should_stop:
+                    await self.wait_for_next_loop()
         logger.debug("%s state loop stopped", self.dlna.name)
 
     def update(self, state: str = "", uri: str = "", position: str = ""):

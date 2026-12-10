@@ -336,12 +336,15 @@ class DlnaDeviceService(object):
                 logger.warning("dlna %s %s connection failed after %d attempts: %s",
                               self.device.name, action, MAX_RETRIES, str(e))
                 self.device.repeat_error_count += 1
-                if self.device.repeat_error_count >= ERROR_COUNT_TO_REMOVE:
+                if self.device.repeat_error_count == ERROR_COUNT_TO_REMOVE:
                     logger.warning("remove device %s due to %d connection errors", self.device.name, self.device.repeat_error_count)
                     if asyncio.get_running_loop() == self.device.loop:
                         asyncio.create_task(self.device.remove_self())
                     else:
                         asyncio.run_coroutine_threadsafe(self.device.remove_self(), self.device.loop)
+                if isinstance(e, TimeoutError):
+                    # Preserve timeout semantics and use the renderer-unreachable HTTP handler.
+                    raise aiohttp.ServerTimeoutError(f"Renderer timed out during {action}") from e
                 raise
             except ServerErrorException as e:
                 if attempt < MAX_RETRIES:
@@ -453,6 +456,8 @@ class DlnaDevice(object):
         self.uuid = None
         self.loop = asyncio.get_running_loop()
         self.repeat_error_count = 0
+        self.retired = False
+        self.gdm = None
 
     async def get_data(self):
         if self.info is None:
@@ -679,11 +684,15 @@ class DlnaDevice(object):
             for index, device in enumerate(devices):
                 if device is self:
                     del devices[index]
+                    self.retired = True
                     break
             else:
                 return
         from plex.adapters import adapters, remove_adapter
         from plex.subscribe import sub_man
+        if self.gdm is not None:
+            self.gdm.stop()
+            self.gdm = None
         self.stop_subscribe()
         # Don't use adapter_by_device() here: it would create a fresh
         # adapter (and a new polling loop) for a device we're removing.

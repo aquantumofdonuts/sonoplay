@@ -7,6 +7,16 @@ The latest version is always available by pulling the `latest` tag.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- Start the first renderer poll after adapter initialization. Report and regression fix by @chaun14 in [#40](https://github.com/aquantumofdonuts/sonoplay/issues/40) and [#41](https://github.com/aquantumofdonuts/sonoplay/pull/41).
+- Advertise the WMA MIME type for direct WMA2 playback. Thanks to @chaun14 for the Yamaha verification and fix in [#38](https://github.com/aquantumofdonuts/sonoplay/issues/38) and [#39](https://github.com/aquantumofdonuts/sonoplay/pull/39).
+- Advertise byte-range support for direct Plex files that honor range requests, restoring pause compatibility on the Yamaha RX-V677. Report, hardware tests and initial patch by @chaun14 in [#34](https://github.com/aquantumofdonuts/sonoplay/issues/34) and [#35](https://github.com/aquantumofdonuts/sonoplay/pull/35).
+- Acknowledge truncated renderer event notifications and retain the last good state. Thanks to @chowchinho for the KEF LSX report and @aquantumofdonuts for tracking [#22](https://github.com/aquantumofdonuts/sonoplay/issues/22).
+- Stop advertising retired renderers and respond with HTTP 503 when renderer commands time out. Thanks to @NormanD-CZ for the NAS report in [#37](https://github.com/aquantumofdonuts/sonoplay/issues/37) and @kcgthb for the earlier adapter removal fix.
+
 ## [v1.2.5] - 2026-11-21
 
 ### Fixed
