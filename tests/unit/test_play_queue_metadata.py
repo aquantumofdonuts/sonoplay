@@ -106,3 +106,39 @@ def test_metadata_for_track_is_never_empty():
     metadata = queue.metadata_for_track(track, "http://host/stream.mp3", force_transcode=False)
     assert metadata
     assert metadata.strip() != ""
+
+
+def test_playback_metadata_advertises_only_verified_ranges():
+    # Other test modules replace aiohttp in sys.modules during collection.
+    import subprocess
+    import textwrap
+
+    script = """
+        import asyncio
+        from unittest.mock import MagicMock, patch
+        from dotmap import DotMap
+        from plex.play_queue import PlayQueue
+        from utils import g
+
+        async def check():
+            queue = PlayQueue("/playQueues/1", None)
+            track = DotMap({"Media": [{"container": "flac"}]})
+            url = "http://host/library/parts/42/file.flac"
+            with patch.object(g, "http", MagicMock()) as http:
+                enter = http.get.return_value.__aenter__
+                enter.return_value.status = 206
+                enter.return_value.headers = {"Content-Range": "bytes 0-0/10000"}
+                assert "audio/flac:DLNA.ORG_OP=01" in await queue.playback_metadata(track, url)
+                assert http.get.call_args.kwargs["headers"]["Range"] == "bytes=0-0"
+                enter.return_value.status = 200
+                assert "audio/flac:*" in await queue.playback_metadata(track, url)
+                enter.side_effect = TimeoutError()
+                assert "audio/flac:*" in await queue.playback_metadata(track, url)
+                http.get.reset_mock()
+                assert "audio/mpeg:*" in await queue.playback_metadata(track, url, force_transcode=True)
+                assert "audio/flac:*" in await queue.playback_metadata(track, "http://host/stream")
+                http.get.assert_not_called()
+
+        asyncio.run(check())
+    """
+    subprocess.run([sys.executable, "-c", textwrap.dedent(script)], check=True)
