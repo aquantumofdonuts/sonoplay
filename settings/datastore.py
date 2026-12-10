@@ -211,6 +211,20 @@ class JSONDataStore(DataStore):
 
         self._mutate_entry(uuid, mutator)
     
+    def ignored_devices(self) -> Dict[str, str]:
+        """Renderer UUIDs and display names retained for the Restore control."""
+        return dict(self._load_data().get(self._META_KEY, {}).get("ignored_devices", {}))
+
+    def set_device_ignored(self, uuid: str, name: Optional[str]) -> None:
+        def update(meta: Dict[str, Any]) -> None:
+            ignored = dict(meta.get("ignored_devices", {}))
+            if name is None:
+                ignored.pop(uuid, None)
+            else:
+                ignored[uuid] = name
+            meta["ignored_devices"] = ignored
+        self._mutate_meta(update)
+
     def get_all_device_uuids(self) -> list[str]:
         """Get list of all known device UUIDs."""
         data = self._load_data()

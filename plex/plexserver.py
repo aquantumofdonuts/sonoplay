@@ -158,6 +158,8 @@ async def on_new_dlna_device(location_url):
             _discovery_errors.popitem(last=False)
         return
     _discovery_errors.pop(location_url, None)
+    if device.uuid in settings.datastore.ignored_devices():
+        return
     if any(existing.uuid == device.uuid for existing in devices):
         return
     logger.info("got new dlna device from %s", device.name)
@@ -554,6 +556,36 @@ async def api_delete_virtual_device(virtual_uuid: str):
     return Response(status_code=204)
 
 
+_ignore_change_lock = asyncio.Lock()
+
+
+@s.put("/api/devices/{uuid}/ignored", status_code=204)
+async def ignore_device(uuid: str):
+    require_valid_uuid(uuid)
+    async with _ignore_change_lock:
+        device = next((device for device in devices if device.uuid == uuid), None)
+        if device is None:
+            if uuid in settings.datastore.ignored_devices():
+                return Response(status_code=204)
+            raise HTTPException(404, "Physical renderer not found")
+        settings.datastore.set_device_ignored(uuid, device.name)
+        await device.remove_self()
+    return Response(status_code=204)
+
+
+@s.delete("/api/devices/{uuid}/ignored", status_code=204)
+async def restore_device(uuid: str):
+    require_valid_uuid(uuid)
+    async with _ignore_change_lock:
+        if uuid in settings.datastore.ignored_devices():
+            settings.datastore.set_device_ignored(uuid, None)
+            # Automatic discovery will pick it up on the next SSDP announcement.
+            # A manual installation only checks its configured URL at startup.
+            if settings.location_url:
+                await on_new_dlna_device(settings.location_url)
+    return Response(status_code=204)
+
+
 @s.get("/api/devices")
 async def api_devices(request: Request):
     """API endpoint that returns device list with extended metadata including current track info."""
@@ -634,6 +666,10 @@ async def api_devices(request: Request):
     
     return {
         "devices": devices_list,
+        "ignored_devices": [
+            {"uuid": uuid, "name": name}
+            for uuid, name in settings.datastore.ignored_devices().items()
+        ],
         "total_devices": len(devices_list)
     }
 

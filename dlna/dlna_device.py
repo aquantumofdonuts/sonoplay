@@ -528,6 +528,8 @@ class DlnaDevice(object):
             url = urlparse(self.location_url)
             self.ip = url.hostname
             self.name = settings.dlna_name_alias(self.uuid, self.name, self.ip)
+            if self.uuid in settings.datastore.ignored_devices():
+                return
             await self.get_volume_info()
             await asyncio.gather(*[s.get_spec() for s in self.services.values()])
 

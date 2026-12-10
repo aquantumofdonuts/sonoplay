@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Ignore and restore discovered renderers from the web UI. Thanks to @pjv for [#4](https://github.com/aquantumofdonuts/sonoplay/issues/4) and @Mrpink200 for the additional use case.
+
 ### Fixed
 
 - Start the first renderer poll after adapter initialization. Report and regression fix by @chaun14 in [#40](https://github.com/aquantumofdonuts/sonoplay/issues/40) and [#41](https://github.com/aquantumofdonuts/sonoplay/pull/41).
