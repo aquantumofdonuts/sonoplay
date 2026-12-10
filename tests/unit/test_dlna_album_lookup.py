@@ -1,10 +1,10 @@
+import pytest
 from aiohttp import ClientResponseError, RequestInfo
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
-import pytest
-
 from plex.dlna_browser import (
+    _BY_ARTIST_SECTION_TITLES,
     DlnaItem,
     _artist_folder_matches,
     album_title_matches,
@@ -14,7 +14,6 @@ from plex.dlna_browser import (
     find_browse_section,
     find_items_by_title,
     parent_id_from_didl,
-    _BY_ARTIST_SECTION_TITLES,
 )
 
 

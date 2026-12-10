@@ -23,8 +23,9 @@ def test_stream_cache_entry_from_legacy_string():
 
 
 def test_from_track_tolerates_dotmap_duration():
-    from dotmap import DotMap
     from types import SimpleNamespace
+
+    from dotmap import DotMap
 
     track = SimpleNamespace(
         title="Example Track A",

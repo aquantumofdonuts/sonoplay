@@ -128,11 +128,11 @@ class DlnaDiscover(object):
         last_seen = self._recently_seen_locations.get(location_url)
         if last_seen is not None and (now - last_seen) < RECENTLY_SEEN_THROTTLE_SECS:
             return
-        
+
         # Periodic cleanup to prevent unbounded growth
         if len(self._recently_seen_locations) > 100:
             self._cleanup_recently_seen()
-        
+
         self._pending_locations.add(location_url)
         self._recently_seen_locations[location_url] = now
         try:

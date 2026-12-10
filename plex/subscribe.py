@@ -4,11 +4,12 @@ from html import escape as html_escape
 
 logger = logging.getLogger(__name__)
 
-from plex.adapters import adapter_by_device
-from utils import subscriber_send_headers, pms_header, g
-from settings import settings
-from dlna import devices, get_device_by_uuid, list_virtual_devices
 from datetime import datetime, timedelta, timezone
+
+from dlna import devices, get_device_by_uuid, list_virtual_devices
+from plex.adapters import adapter_by_device
+from settings import settings
+from utils import g, pms_header, subscriber_send_headers
 
 TIMELINE_STOPPED = '<MediaContainer commandID="{command_id}">' \
                    '<Timeline type="music" state="stopped"/>' \
@@ -50,7 +51,7 @@ class SubscribeManager(object):
         now = datetime.now(timezone.utc)
         ttl = timedelta(seconds=self.subscriber_ttl_seconds)
         removed_count = 0
-        
+
         for target_uuid in list(self.subscribers.keys()):
             subs = self.subscribers.get(target_uuid, [])
             stale = []
@@ -58,21 +59,21 @@ class SubscribeManager(object):
                 last_seen = getattr(sub, 'last_seen', None)
                 if last_seen is None or (now - last_seen) > ttl:
                     stale.append(sub)
-            
+
             for sub in stale:
                 subs.remove(sub)
                 removed_count += 1
-            
+
             # Clean up empty lists
             if len(subs) == 0:
                 del self.subscribers[target_uuid]
-        
+
         return removed_count
 
     async def start_cleanup_task(self) -> None:
         """Start background task to periodically clean stale subscribers."""
         self._cleanup_task = asyncio.create_task(self._cleanup_loop())
-    
+
     async def stop_cleanup_task(self) -> None:
         """Stop the background cleanup task."""
         if hasattr(self, '_cleanup_task') and self._cleanup_task:
@@ -81,7 +82,7 @@ class SubscribeManager(object):
                 await self._cleanup_task
             except asyncio.CancelledError:
                 pass
-    
+
     async def _cleanup_loop(self) -> None:
         """Background loop that periodically cleans stale subscribers."""
         while self.running:

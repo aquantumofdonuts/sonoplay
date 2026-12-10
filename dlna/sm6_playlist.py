@@ -3,9 +3,8 @@ from __future__ import annotations
 
 import html
 import re
+import xml.sax.saxutils
 from dataclasses import dataclass
-
-from dlna.sm6_queue import reciva_radio_invoke_url
 
 _UUVOL_CONTROL_NS = "urn:UuVol-com:service:UuVolControl:5"
 
@@ -14,6 +13,10 @@ GET_PLAYLIST_TRACK_DETAILS_ACTION = f'"{_UUVOL_CONTROL_NS}#GetPlaylistTrackDetai
 GET_MEDIA_QUEUE_INDEX_ACTION = f'"{_UUVOL_CONTROL_NS}#GetMediaQueueIndex"'
 GET_CURRENT_PLAYLIST_TRACK_ACTION = f'"{_UUVOL_CONTROL_NS}#GetCurrentPlaylistTrack"'
 SET_CURRENT_PLAYLIST_TRACK_ACTION = f'"{_UUVOL_CONTROL_NS}#SetCurrentPlaylistTrack"'
+
+INSERT_PLAYLIST_TRACK_ACTION = f'"{_UUVOL_CONTROL_NS}#InsertPlaylistTrack"'
+DELETE_PLAYLIST_TRACK_ACTION = f'"{_UUVOL_CONTROL_NS}#DeletePlaylistTrack"'
+MOVE_PLAYLIST_TRACK_ACTION = f'"{_UUVOL_CONTROL_NS}#MovePlaylistTrack"'
 
 _PLAYLIST_LENGTH = re.compile(r"<PlaylistLength>(\d+)</PlaylistLength>", re.I)
 _MEDIA_QUEUE_INDEX = re.compile(r"<MediaQueueIndex>(-?\d+)</MediaQueueIndex>", re.I)
@@ -88,6 +91,33 @@ def build_set_current_playlist_track_body(*, track_id: int) -> str:
         f'<u:SetCurrentPlaylistTrack xmlns:u="{_UUVOL_CONTROL_NS}">'
         f"<CurrentPlaylistTrackID>{track_id}</CurrentPlaylistTrackID>"
         "</u:SetCurrentPlaylistTrack>"
+    )
+
+
+def build_insert_playlist_track_body(*, insert_position: int, didl: str) -> str:
+    escaped_didl = xml.sax.saxutils.escape(didl)
+    return _soap_body(
+        f'<u:InsertPlaylistTrack xmlns:u="{_UUVOL_CONTROL_NS}">'
+        f"<InsertPosition>{insert_position}</InsertPosition>"
+        f"<TrackData>{escaped_didl}</TrackData>"
+        "</u:InsertPlaylistTrack>"
+    )
+
+
+def build_delete_playlist_track_body(*, playlist_track_id: int) -> str:
+    return _soap_body(
+        f'<u:DeletePlaylistTrack xmlns:u="{_UUVOL_CONTROL_NS}">'
+        f"<PlaylistTrackID>{playlist_track_id}</PlaylistTrackID>"
+        "</u:DeletePlaylistTrack>"
+    )
+
+
+def build_move_playlist_track_body(*, from_index: int, to_index: int) -> str:
+    return _soap_body(
+        f'<u:MovePlaylistTrack xmlns:u="{_UUVOL_CONTROL_NS}">'
+        f"<FromIndex>{from_index}</FromIndex>"
+        f"<ToIndex>{to_index}</ToIndex>"
+        "</u:MovePlaylistTrack>"
     )
 
 

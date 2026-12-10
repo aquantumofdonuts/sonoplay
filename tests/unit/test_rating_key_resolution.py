@@ -1,7 +1,7 @@
 """Unit tests for ratingKey resolution priority from SM6 TrackURIs."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 

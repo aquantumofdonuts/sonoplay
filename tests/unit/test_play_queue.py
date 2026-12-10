@@ -148,7 +148,6 @@ class TestBuildTranscodeUrl:
         assert f"path=%2Flibrary%2Fmetadata%2F{FAKE_TRACK_KEY_A}" in url
 
     def test_sm6_proxy_url_points_at_sonoplay(self, play_queue, transcode_thresholds, monkeypatch):
-        from settings import Settings
         from tests.fixtures.network import FAKE_HOST_IP
 
         monkeypatch.setattr(transcode_thresholds, "host_ip", FAKE_HOST_IP, raising=False)

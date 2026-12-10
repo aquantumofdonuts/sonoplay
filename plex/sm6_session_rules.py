@@ -135,14 +135,6 @@ _POWER_OFF_LIKE = frozenset({"OFF", "IDLE"})
 _POWER_ON = "ON"
 
 
-def sm6_plex_stop_should_clear_playlist() -> bool:
-    """Plex STOP clears the client play queue — SM6 must DeleteAll to match.
-
-    A single Plex STOP is enough (Plex UI does not offer a useful second STOP).
-    """
-    return True
-
-
 def sm6_power_transition_should_clear_playlist(
     previous: str | None,
     current: str | None,

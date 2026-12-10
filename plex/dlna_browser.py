@@ -12,6 +12,7 @@ from pathlib import Path
 
 from aiohttp import ClientResponseError
 
+from settings import atomic_write_json
 from utils import g
 
 logger = logging.getLogger(__name__)
@@ -244,15 +245,6 @@ def album_title_matches(dlna_title: str, album_title: str, *, artist: str | None
             if artist is None or name.startswith(artist.casefold() + " - "):
                 return True
     return False
-
-
-async def child_by_title(browser: DlnaBrowser, object_id: str, title: str, *, contains: bool = False) -> DlnaItem:
-    target = title.casefold()
-    for item in await browser.browse(object_id, count=2000):
-        name = item.title.casefold()
-        if name == target or (contains and target in name):
-            return item
-    raise LookupError(f'"{title}" not found under {object_id}')
 
 
 _BY_ALBUM_SECTION_TITLES = ("By Album", "Par album", "Par Album")
@@ -604,10 +596,6 @@ def save_dlna_discovery_cache(device_url: str, ids: dict[str, str | None]) -> No
         "music_folder_id": ids.get("music_folder_id"),
     }
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        atomic_write_json(path, payload)
     except OSError as exc:
         logger.warning("Could not persist Plex DLNA discovery cache: %s", exc)

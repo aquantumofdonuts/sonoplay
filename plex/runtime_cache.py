@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from settings import settings
+from settings import atomic_write_json, settings
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +43,7 @@ def merge_runtime_cache(**updates: Any) -> None:
         return
     path = cache_path()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        atomic_write_json(path, data)
     except OSError as exc:
         logger.warning("Could not persist Plex runtime cache: %s", exc)
 

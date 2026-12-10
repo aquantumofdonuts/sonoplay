@@ -104,29 +104,6 @@ def _db_for_device(device: float) -> float:
     return _CALIBRATION[_step_for_device(device) - 1][1]
 
 
-def _device_for_db(target_db: float) -> float:
-    """Target dB → amplitude of nearest SM6 step."""
-    return _CALIBRATION[_step_for_db(target_db) - 1][0]
-
-
-def quantize_device_up(value: float) -> float:
-    """Round up to the next SM6 step (0 = mute)."""
-    if value <= 0.0:
-        return 0.0
-    if value >= 1.0:
-        return 1.0
-    for n in range(1, VOLUME_STEPS + 1):
-        step = device_step(n)
-        if step >= value - 1e-16:
-            return step
-    return 1.0
-
-
-def ceil_milli(value: float) -> float:
-    """Historical alias: quantization on the 28-step grid."""
-    return quantize_device_up(value)
-
-
 def ui_to_device(level: float) -> float:
     """Slider 0..1 → device amplitude (nearest step in dB)."""
     if level <= 0.0:

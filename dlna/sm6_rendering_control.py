@@ -10,7 +10,6 @@ from utils import UPNP_RC_SERVICE_TYPE, g
 
 logger = logging.getLogger(__name__)
 
-_LOCKS: dict[str, asyncio.Lock] = {}
 _PENDING_VOLUME: dict[str, tuple[object, int]] = {}
 _VOLUME_WRITING: dict[str, bool] = {}
 _VOLUME_DEBOUNCE_TASKS: dict[str, asyncio.Task] = {}
@@ -79,15 +78,6 @@ def sm6_preferred_description_url(device) -> str:
 
 def _device_uuid(device) -> str:
     return getattr(device, "uuid", None) or str(id(device))
-
-
-def _lock_for(device) -> asyncio.Lock:
-    key = _device_uuid(device)
-    lock = _LOCKS.get(key)
-    if lock is None:
-        lock = asyncio.Lock()
-        _LOCKS[key] = lock
-    return lock
 
 
 def sm6_volume_poll_paused(device) -> bool:

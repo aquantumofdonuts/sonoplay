@@ -13,7 +13,7 @@ import asyncio
 import json
 import logging
 import uuid
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Tuple
@@ -226,10 +226,10 @@ class VirtualDlnaDevice:
                 adapter.attach_virtual_controller(self)
                 self._attached_adapters[adapter.dlna.uuid] = adapter
         # Detach adapters that are no longer active members
-        for uuid, adapter in list(self._attached_adapters.items()):
-            if uuid not in active_ids:
+        for member_uuid, adapter in list(self._attached_adapters.items()):
+            if member_uuid not in active_ids:
                 adapter.detach_virtual_controller(self)
-                self._attached_adapters.pop(uuid, None)
+                self._attached_adapters.pop(member_uuid, None)
 
     def _release_all_control(self):
         for adapter in list(self._attached_adapters.values()):
@@ -265,7 +265,7 @@ class VirtualDlnaDevice:
 
     async def _fan_out(self, method_name: str, *args, **kwargs):
         from plex.adapters import adapter_by_device  # local import to avoid cycle
-        
+
         resolved, _ = await self._resolve_members()
         if not resolved:
             raise RuntimeError("Virtual device has no available members online")
@@ -426,16 +426,12 @@ class VirtualDlnaDevice:
     async def Seek(self, position: str, client=None):
         return await self._fan_out("Seek", position, client=client)
 
-    async def _sm6_set_member_volume(self, device, device_volume: int) -> bool:
-        from dlna.sm6_rendering_control import sm6_set_volume
-
-        return await sm6_set_volume(device, device_volume)
-
     async def SetVolume(self, volume_value: int, client=None):
-        from plex.adapters import adapter_by_device  # local import to avoid cycle
-        from dlna.virtual.volume import map_volume_to_device
-        from plex.device_profiles import is_legacy_cambridge_stream_magic
+        from dlna.sm6_rendering_control import sm6_set_volume
         from dlna.sm6_volume import VolumeRange, plex_to_dlna_level
+        from dlna.virtual.volume import map_volume_to_device
+        from plex.adapters import adapter_by_device  # local import to avoid cycle
+        from plex.device_profiles import is_sm6_like
 
         resolved, _ = await self._resolve_members()
         active_devices = self._filter_active_devices(resolved)
@@ -456,9 +452,7 @@ class VirtualDlnaDevice:
         try:
             coros = []
             for device in active_devices:
-                v_min = getattr(device, "volume_min", 0) or 0
-                v_max = getattr(device, "volume_max", 100) or 100
-                if is_legacy_cambridge_stream_magic(device):
+                if is_sm6_like(device):
                     volume_range = VolumeRange.from_device(device)
                     device_volume = plex_to_dlna_level(volume_value, volume_range)
                     logger.info(
@@ -468,7 +462,7 @@ class VirtualDlnaDevice:
                         device_volume,
                         device.name,
                     )
-                    coros.append(self._sm6_set_member_volume(device, device_volume))
+                    coros.append(sm6_set_volume(device, device_volume))
                     continue
                 elif self.is_heterogeneous and device.uuid in self.member_capabilities:
                     caps = self.member_capabilities[device.uuid]
@@ -782,8 +776,8 @@ class VirtualDlnaDevice:
         return details
 
     async def summary(self) -> Dict[str, Any]:
-        from plex.adapters import adapter_by_device
         from plex import pin_login
+        from plex.adapters import adapter_by_device
 
         resolved, missing = await self._resolve_members()
         details = await self.member_details()
@@ -797,7 +791,7 @@ class VirtualDlnaDevice:
         for detail in details:
             status = detail.get("status", "offline")
             overall_status.append(status)
-        
+
 
         # Get stats ONLY from the virtual device's own adapter
         # (not from member devices - only when playing directly to virtual device)
@@ -869,7 +863,7 @@ class VirtualDlnaDevice:
             status_key = "degraded"
             status_class = "lamp-playing"
             status_label = "Degraded"
-        
+
 
         token = settings.get_token_for_uuid(self.uuid)
         binded = token is not None
@@ -923,7 +917,8 @@ _virtual_gdm_sessions: Dict[str, "PlexGDM"] = {}
 
 async def _ensure_virtual_runtime(device: VirtualDlnaDevice) -> None:
     """Ensure adapter and discovery advertisement exist for a virtual device."""
-    from plex.adapters import adapters as adapter_registry, adapter_by_device
+    from plex.adapters import adapter_by_device
+    from plex.adapters import adapters as adapter_registry
     from plex.gdm import PlexGDM
 
     adapter = adapter_registry.get(device.uuid)
@@ -948,7 +943,8 @@ async def _ensure_virtual_runtime(device: VirtualDlnaDevice) -> None:
 
 async def _stop_virtual_runtime(uuid_value: str, device: Optional[VirtualDlnaDevice] = None) -> None:
     """Tear down adapter and discovery advertisement for a virtual device."""
-    from plex.adapters import adapters as adapter_registry, remove_adapter
+    from plex.adapters import adapters as adapter_registry
+    from plex.adapters import remove_adapter
     from plex.subscribe import sub_man
 
     adapter = adapter_registry.get(uuid_value)
@@ -1045,8 +1041,8 @@ def capability_signature(device: "DlnaDevice") -> str:
 
 
 async def _resolve_physical_members(member_uuids: Iterable[str]) -> List["DlnaDevice"]:
-    from dlna.sm6_rendering_control import pick_sm6_control_device
     from dlna.dlna_device import devices as physical_devices
+    from dlna.sm6_rendering_control import pick_sm6_control_device
 
     requested = list(dict.fromkeys(member_uuids))  # preserve order, remove duplicates
     by_uuid = {device.uuid: device for device in physical_devices}

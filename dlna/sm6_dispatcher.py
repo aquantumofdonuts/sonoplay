@@ -54,7 +54,7 @@ class _ReentrantSoapLock:
         self._depth = 1
         return self
 
-    async def __aexit__(self, exc_type, exc, tb) -> None:
+    async def __aexit__(self, _exc_type, _exc, _tb) -> None:
         task = asyncio.current_task()
         if self._owner is not task:
             return
@@ -157,9 +157,6 @@ class Sm6InstructionDispatcher:
             self._generation,
         )
         return self._generation
-
-    def control_pending(self) -> bool:
-        return not self._control_q.empty()
 
     def poll_preempt_requested(self) -> bool:
         return self._poll_preempt_requested
@@ -289,10 +286,6 @@ class Sm6InstructionDispatcher:
             coalesce_key=coalesce_key,
             wait=wait,
         )
-
-    async def run_read(self, run: RunFn, *, label: str = "read") -> Any:
-        """SOAP read via poll lane (or inline when nested in executor)."""
-        return await self.submit_poll(run, label=label)
 
     async def _dequeue_next(self) -> _WorkItem:
         while True:

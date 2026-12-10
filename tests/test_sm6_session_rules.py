@@ -7,7 +7,6 @@ from plex.sm6_session_rules import (
     plex_queue_index_from_sm6,
     sm6_connect_should_rebuild_from_playlist,
     sm6_external_playback_allowed,
-    sm6_plex_stop_should_clear_playlist,
     sm6_power_transition_should_clear_playlist,
     sm6_should_detach_on_audio_source,
     sm6_stop_should_relinquish,
@@ -206,11 +205,6 @@ def test_external_playback_allowed_on_media_player() -> None:
 
 def test_external_playback_allowed_when_source_unknown() -> None:
     assert sm6_external_playback_allowed(None, media_player_id=10)
-
-
-def test_plex_stop_always_clears_playlist() -> None:
-    assert sm6_plex_stop_should_clear_playlist()
-
 
 
 def test_power_on_to_idle_clears_playlist() -> None:

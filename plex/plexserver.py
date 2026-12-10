@@ -19,46 +19,46 @@
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 
-from fastapi import FastAPI, Request, Header, Query, HTTPException, Form
-from fastapi.responses import Response
-from html import escape as xml_escape
-from pydantic import BaseModel, Field
-import uvicorn
+import asyncio
 import logging
 import re
+import time
+from datetime import datetime, timedelta, timezone
+from html import escape as xml_escape
+from typing import Any, Dict, List, Optional
+
+import aiohttp
+import uvicorn
+from fastapi import FastAPI, Form, Header, HTTPException, Query, Request
+from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
 
 from dlna import (
+    CapabilityMismatchError,
+    DlnaDiscover,
+    UnknownMemberError,
+    VirtualDeviceError,
+    create_virtual_device,
+    delete_virtual_device,
+    devices,
     get_device_by_uuid,
     get_device_data,
-    DlnaDiscover,
-    devices,
-    list_virtual_devices,
-    load_virtual_devices,
-    list_virtual_devices_with_summaries,
-    create_virtual_device,
-    update_virtual_device,
-    delete_virtual_device,
     list_physical_device_snapshots,
-    VirtualDeviceError,
-    CapabilityMismatchError,
-    UnknownMemberError,
+    list_virtual_devices,
+    list_virtual_devices_with_summaries,
+    load_virtual_devices,
+    update_virtual_device,
 )
-from typing import List, Optional, Dict, Any
-from plex.subscribe import sub_man, TIMELINE_DISCONNECTED
-from utils import plex_server_response_headers, xml2dict, timeline_poll_headers, g, require_valid_uuid
-from settings import settings
-import asyncio
 from dlna.dlna_device import DlnaDevice
+from plex import pin_login
 from plex.adapters import adapter_by_device
 from plex.gdm import PlexGDM
-from fastapi.templating import Jinja2Templates
-from fastapi.staticfiles import StaticFiles
-from plex import pin_login
-from datetime import datetime, timedelta, timezone
+from plex.subscribe import TIMELINE_DISCONNECTED, sub_man
+from settings import settings
+from utils import g, plex_server_response_headers, require_valid_uuid, timeline_poll_headers, xml2dict
 from version import VERSION
-import aiohttp
-import time
-
 
 # Security note: This application assumes deployment on a trusted LAN.
 # CORS is not enforced because:
@@ -326,12 +326,12 @@ async def on_shutdown():
             logger.debug("Error stopping GDM instance", exc_info=True)
     _gdm_by_uuid.clear()
     stop_tasks = []
-    from plex.device_profiles import needs_plex_dlna_stream_url
+    from plex.device_profiles import is_sm6_like
 
     for device in devices:
         adapter = await adapter_by_device(device)
         if adapter.queue is not None:
-            if needs_plex_dlna_stream_url(device):
+            if is_sm6_like(device):
                 logger.info(
                     "%s shutdown — end Plex session without SM6 command",
                     device.name,
@@ -372,14 +372,14 @@ async def plex_status():
         adapter = await adapter_by_device(d)
         if adapter.plex_bind_token is not None:
             return {"connected": True}
-    
+
     # Check if any virtual device has a Plex token
     virtual_devs = list_virtual_devices()
     for vd in virtual_devs:
         token = settings.get_token_for_uuid(vd.uuid)
         if token is not None:
             return {"connected": True}
-    
+
     return {"connected": False}
 
 
@@ -625,16 +625,16 @@ async def api_devices(request: Request):
     """API endpoint that returns device list with extended metadata including current track info."""
     await guess_host_ip(request)
     devices_list = []
-    
+
     for d in devices:
         adapter = await adapter_by_device(d)
         stats = adapter.stats_snapshot()
-        
+
         # Get current track info if available
         current_track = None
         artwork_urls = []
         plex_client = None
-        
+
         # Get Plex client info if available
         if adapter.plex_lib and adapter.plex_lib.address:
             plex_client = {
@@ -643,7 +643,7 @@ async def api_devices(request: Request):
                 'port': adapter.plex_lib.port,
                 'machine_id': adapter.plex_lib.machine_id
             }
-        
+
         if adapter.current_track_info:
             track = adapter.current_track_info
             current_track = {
@@ -658,7 +658,7 @@ async def api_devices(request: Request):
                 'grandparentRatingKey': getattr(track, 'grandparentRatingKey', None),
                 'parentRatingKey': getattr(track, 'parentRatingKey', None),
             }
-            
+
             # Collect all available artwork URLs
             plex_lib = adapter.plex_lib
             if plex_lib and plex_lib.protocol and plex_lib.address:
@@ -666,14 +666,14 @@ async def api_devices(request: Request):
                 track_key = getattr(track, 'key', None)
                 if track_key and plex_lib.machine_id:
                     current_track['plex_web_url'] = f"{plex_lib.protocol}://{plex_lib.address}:{plex_lib.port}/web/index.html#!/server/{plex_lib.machine_id}/details?key={track_key}"
-                
+
                 for attr in ['thumb', 'art', 'grandparentThumb', 'parentThumb']:
                     url = getattr(track, attr, None)
                     if url:
                         # Build full URL with Plex token
                         full_url = plex_lib.build_url(url, token=True)
                         artwork_urls.append(full_url)
-        
+
         device_data = {
             'uuid': d.uuid,
             'name': d.name,
@@ -689,15 +689,15 @@ async def api_devices(request: Request):
             'artwork_urls': artwork_urls,
             'plex_client': plex_client,
         }
-        
+
         # Add PIN info for unbinded devices
         if not device_data['binded']:
             pin, pin_id = await pin_login.get_pin(d)
             device_data['pin'] = pin
             device_data['pin_id'] = pin_id
-        
+
         devices_list.append(device_data)
-    
+
     return {
         "devices": devices_list,
         "total_devices": len(devices_list)
@@ -716,7 +716,7 @@ async def link_device(request: Request,
     if device is None:
         raise HTTPException(404, f"device not found {uuid}")
     adapter = await adapter_by_device(device)
-    
+
     # Handle status check request (for "Check Link" button)
     if check_status == 'true':
         # Always verify with plex.tv, not just check local token
@@ -743,11 +743,11 @@ async def link_device(request: Request,
                 # Network error or similar - assume still linked
                 logger.warning("Error verifying device link with plex.tv: %s", e)
                 return {"status": "linked", "message": "Device appears linked (unable to verify with plex.tv)"}
-        
+
         # Device is not linked or token was invalid - generate PIN
         pin, new_pin_id = await pin_login.get_pin(device)
         return {"status": "not_linked", "pin": pin, "pin_id": new_pin_id, "message": "Device is not linked"}
-    
+
     # Handle relink request
     if relink == 'true':
         # Remove the existing token to unlink the device
@@ -758,7 +758,7 @@ async def link_device(request: Request,
         await adapter.update_plex_tv_connection()
         logger.info(f"Device unlinked from Plex: {device.name} ({uuid})")
         return {"status": "unlinked", "pin": pin, "pin_id": new_pin_id}
-    
+
     if pin_id:
         token = await pin_login.check_pin(pin_id, device)
         if token:
@@ -819,9 +819,8 @@ async def stream_transcode_mp3(
     from fastapi.responses import FileResponse
 
     from plex.mp3_transcode_cache import ensure_transcoded_mp3, ffmpeg_path
-    from plex.transcode_stream import resolve_pms_source_for_rating_key
-
     from plex.transcode_auth import verify_signed_transcode_request
+    from plex.transcode_stream import resolve_pms_source_for_rating_key
 
     await guess_host_ip(request)
     key = ratingKey.strip()
@@ -1247,10 +1246,10 @@ class SuppressNoisyHTTPLogsFilter(logging.Filter):
 def start_plex_server(port=None):
     if port is None:
         port = settings.http_port
-    
+
     # Configure logging to suppress noisy HTTP endpoints
     logging.getLogger("uvicorn.access").addFilter(SuppressNoisyHTTPLogsFilter())
-    
+
     return uvicorn.run("plex:plex_server", host="0.0.0.0", port=port)
 
 

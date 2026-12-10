@@ -18,8 +18,8 @@ async def fake_sm6(monkeypatch):
 
 @pytest.fixture
 async def sm6_adapter(fake_sm6, monkeypatch, temp_data_dir, settings_override):
-    from plex.adapters import PlexDlnaAdapter
     from plex import url_resolver as url_resolver_mod
+    from plex.adapters import PlexDlnaAdapter
 
     settings_override(
         host_ip="192.168.50.99",

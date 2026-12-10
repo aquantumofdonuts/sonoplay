@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 import xml.sax.saxutils
 
+from dlna.sm6_playlist import _soap_body
+
 _UUVOL_CONTROL_NS = "urn:UuVol-com:service:UuVolControl:5"
 _PLAYLIST_EXT_NS = "urn:UuVol-com:service:PlaylistExtension:1"
 
@@ -52,33 +54,6 @@ def initial_sm6_queue_action(
     return sm6_action_for_enqueue("play")
 
 
-def plan_refresh_enqueue_actions(
-    new_indices: list[int],
-    *,
-    selected_after: int,
-) -> list[str]:
-    """Map refreshPlayQueue insertions to SM6 enqueue modes (add=APPEND, next=PLAY_NEXT).
-
-    - Add to queue: new items not contiguous at selected+1 → all APPEND.
-    - Play next (1 track): PLAY_NEXT.
-    - Play next (N contiguous tracks): PLAY_NEXT each in reverse order so SM6 order is preserved.
-    """
-    if not new_indices:
-        return []
-    indices = sorted(new_indices)
-    play_next_start = selected_after + 1
-    is_play_next_block = (
-        indices[0] == play_next_start
-        and indices == list(range(indices[0], indices[0] + len(indices)))
-    )
-    if not is_play_next_block:
-        return ["add"] * len(indices)
-    if len(indices) == 1:
-        return ["next"]
-    # ponytail: each PLAY_NEXT inserts after current — reverse to keep Plex order
-    return ["next"] * len(indices)
-
-
 def reciva_radio_invoke_url(description_url: str) -> str:
     base = description_url.rsplit("/", 1)[0]
     return f"{base}/RecivaRadio/invoke"
@@ -99,11 +74,7 @@ def build_queue_folder_body(
 ) -> str:
     escaped_didl = xml.sax.saxutils.escape(didl)
     escaped_extra = xml.sax.saxutils.escape(extra_info)
-    return (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" '
-        'xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
-        "<s:Body>"
+    return _soap_body(
         f'<u:QueueFolder xmlns:u="{_UUVOL_CONTROL_NS}">'
         f"<DIDL>{escaped_didl}</DIDL>"
         f"<ServerUDN>{xml.sax.saxutils.escape(server_udn)}</ServerUDN>"
@@ -111,33 +82,16 @@ def build_queue_folder_body(
         f"<NavigatorId>{xml.sax.saxutils.escape(navigator_id)}</NavigatorId>"
         f"<ExtraInfo>{escaped_extra}</ExtraInfo>"
         "</u:QueueFolder>"
-        "</s:Body></s:Envelope>"
     )
 
 
 def build_delete_all_body() -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" '
-        'xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
-        "<s:Body>"
-        f'<u:DeleteAll xmlns:u="{_PLAYLIST_EXT_NS}"/>'
-        "</s:Body></s:Envelope>"
-    )
-
-
-def _soap_envelope(action_xml: str) -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" '
-        'xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
-        f"<s:Body>{action_xml}</s:Body></s:Envelope>"
-    )
+    return _soap_body(f'<u:DeleteAll xmlns:u="{_PLAYLIST_EXT_NS}"/>')
 
 
 def build_set_shuffle_body(enabled: bool) -> str:
     value = "1" if enabled else "0"
-    return _soap_envelope(
+    return _soap_body(
         f'<u:SetShuffle xmlns:u="{_PLAYLIST_EXT_NS}">'
         f"<aShuffle>{value}</aShuffle>"
         "</u:SetShuffle>"
@@ -146,7 +100,7 @@ def build_set_shuffle_body(enabled: bool) -> str:
 
 def build_set_repeat_body(enabled: bool) -> str:
     value = "1" if enabled else "0"
-    return _soap_envelope(
+    return _soap_body(
         f'<u:SetRepeat xmlns:u="{_PLAYLIST_EXT_NS}">'
         f"<aRepeat>{value}</aRepeat>"
         "</u:SetRepeat>"
@@ -154,11 +108,11 @@ def build_set_repeat_body(enabled: bool) -> str:
 
 
 def build_get_shuffle_body() -> str:
-    return _soap_envelope(f'<u:Shuffle xmlns:u="{_PLAYLIST_EXT_NS}"/>')
+    return _soap_body(f'<u:Shuffle xmlns:u="{_PLAYLIST_EXT_NS}"/>')
 
 
 def build_get_repeat_body() -> str:
-    return _soap_envelope(f'<u:Repeat xmlns:u="{_PLAYLIST_EXT_NS}"/>')
+    return _soap_body(f'<u:Repeat xmlns:u="{_PLAYLIST_EXT_NS}"/>')
 
 
 def _parse_bool_flag(xml: str, pattern: re.Pattern[str]) -> bool:

@@ -150,22 +150,3 @@ def plexamp_volume_step(
 
         return min(VOLUME_STEPS, hardware_step + 1) if hardware_step > 0 else 1
     return max(0, hardware_step - 1)
-
-
-def plexamp_step_volume_percent(
-    current_percent: int,
-    requested_percent: int,
-    *,
-    hardware_step: int | None = None,
-    max_step_delta: int = 8,
-) -> int | None:
-    """Alias returning Plex %; prefer plexamp_volume_step + set_volume(sm6_step=)."""
-    step = plexamp_volume_step(
-        current_percent,
-        requested_percent,
-        hardware_step=hardware_step,
-        max_step_delta=max_step_delta,
-    )
-    if step is None:
-        return None
-    return plex_for_step(step)

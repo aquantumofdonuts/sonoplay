@@ -61,17 +61,6 @@ def sm6_tail_entries(playlist_state, *, media_queue_index: int | None = None) ->
     return tracks[index + 1 :]
 
 
-def tail_item_ids_from_tracks(tracks: list, *, selected_offset: int) -> list[int]:
-    """playQueueItemIDs for queue rows after the selected track."""
-    local_start = max(0, min(selected_offset, len(tracks) - 1))
-    tail: list[int] = []
-    for track in tracks[local_start + 1 :]:
-        item_id = getattr(track, "playQueueItemID", None)
-        if item_id is not None:
-            tail.append(int(item_id))
-    return tail
-
-
 def plan_deletes_for_removed_items(
     *,
     old_tail_item_ids: list[int],
@@ -158,25 +147,3 @@ def reconcile_sm6_tail_to_plex(
         physical.insert(target, desired_sm6_index)
 
     return ops
-
-
-def plan_refresh_inserts(
-    new_indices: list[int],
-    *,
-    selected_after: int,
-) -> list[tuple[str, int]]:
-    """Map new Plex queue rows to SM6 insert modes ('insert' or 'add' for APPEND)."""
-    if not new_indices:
-        return []
-    indices = sorted(new_indices)
-    play_next_start = selected_after + 1
-    is_play_next_block = (
-        indices[0] == play_next_start
-        and indices == list(range(indices[0], indices[0] + len(indices)))
-    )
-    if not is_play_next_block:
-        return [("add", idx) for idx in indices]
-    return [
-        ("insert", play_next_start + offset)
-        for offset in range(len(indices))
-    ]

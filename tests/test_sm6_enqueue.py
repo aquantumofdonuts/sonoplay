@@ -4,7 +4,6 @@ from dlna.sm6_queue import (
     QUEUE_ACTION_PLAY_FROM_HERE,
     build_queue_folder_body,
     initial_sm6_queue_action,
-    plan_refresh_enqueue_actions,
     play_from_here_extra_info,
     sm6_action_for_enqueue,
 )
@@ -35,26 +34,6 @@ def test_initial_queue_action_replace_for_playlist_takeover() -> None:
 
 def test_initial_queue_action_play_for_single_track() -> None:
     assert initial_sm6_queue_action(segment_kind="track") == "PLAY_NOW"
-
-
-def test_refresh_append_at_queue_tail() -> None:
-    assert plan_refresh_enqueue_actions([3, 4], selected_after=0) == ["add", "add"]
-
-
-def test_refresh_play_next_single() -> None:
-    assert plan_refresh_enqueue_actions([1], selected_after=0) == ["next"]
-
-
-def test_refresh_play_next_album_block() -> None:
-    assert plan_refresh_enqueue_actions([1, 2, 3], selected_after=0) == [
-        "next",
-        "next",
-        "next",
-    ]
-
-
-def test_refresh_non_contiguous_not_play_next() -> None:
-    assert plan_refresh_enqueue_actions([1, 3], selected_after=0) == ["add", "add"]
 
 
 def test_play_from_here_extra_info() -> None:

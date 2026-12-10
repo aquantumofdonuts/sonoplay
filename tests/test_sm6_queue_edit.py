@@ -10,7 +10,6 @@ from plex.sm6_queue_edit import (
     Sm6InsertTrack,
     Sm6MoveTrack,
     plan_deletes_for_removed_items,
-    plan_refresh_inserts,
     reconcile_sm6_tail_to_plex,
     track_matches_entry,
 )
@@ -61,21 +60,6 @@ def test_plan_deletes_partial_removal() -> None:
     assert ops == [
         Sm6DeleteTrack(3),
         Sm6DeleteTrack(2),
-    ]
-
-
-def test_plan_refresh_inserts_play_next_block() -> None:
-    assert plan_refresh_inserts([1, 2, 3], selected_after=0) == [
-        ("insert", 1),
-        ("insert", 2),
-        ("insert", 3),
-    ]
-
-
-def test_plan_refresh_inserts_append() -> None:
-    assert plan_refresh_inserts([5, 6], selected_after=0) == [
-        ("add", 5),
-        ("add", 6),
     ]
 
 

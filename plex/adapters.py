@@ -20,14 +20,14 @@
 # (at your option) any later version.
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta, datetime, timezone
 import logging
 import math
 import random
 import time
-from threading import Thread, current_thread
 import weakref
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from threading import Thread, current_thread
 from typing import TYPE_CHECKING, Optional
 
 logger = logging.getLogger(__name__)
@@ -60,8 +60,8 @@ from starlette.datastructures import QueryParams
 from dlna.sm6_control import sm6_transport_key_pressed
 from dlna.sm6_simple_remote import KEY_PLAY_PAUSE
 from plex.play_queue import PlayQueue
-from utils import parse_timedelta, convert_volume, g, pms_header, extract_value
 from settings import settings
+from utils import convert_volume, extract_value, g, parse_timedelta, pms_header
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from dlna.virtual.devices import VirtualDlnaDevice
@@ -613,72 +613,26 @@ class DlnaState(object):
         self._elapsed_offset_applied = False
         self._reset_elapsed_anchor()
 
-    def arm_elapsed_assume(
-        self,
-        elapsed_ms: int | None = None,
-        *,
-        delay_seconds: float | None = None,
-    ) -> None:
-        self._schedule_elapsed_assume_command(
-            arm=True,
-            elapsed_ms=elapsed_ms,
-            delay_seconds=delay_seconds,
-        )
-
     def disarm_elapsed_assume(self) -> None:
-        self._schedule_elapsed_assume_command(arm=False)
-
-    def _schedule_elapsed_assume_command(
-        self,
-        *,
-        arm: bool,
-        elapsed_ms: int | None = None,
-        delay_seconds: float | None = None,
-    ) -> None:
         loop_obj = self.running_loop
         loop_alive = self.looping_thread is not None and self.looping_thread.is_alive()
         loop_ready = loop_alive and loop_obj is not None and not loop_obj.is_closed()
         if not loop_ready:
             self.begin_change_session()
-            if arm:
-                self._arm_elapsed_assume_impl(elapsed_ms, delay_seconds=delay_seconds)
-            else:
-                self._disarm_elapsed_assume_impl()
+            self._disarm_elapsed_assume_impl()
             changed = self.end_change_session()
             if changed and self.state_change_callback:
                 self.state_change_callback(changed)
             return
         if current_thread() == self.looping_thread:
-            loop_obj.create_task(
-                self._elapsed_assume_in_thread(
-                    arm=arm,
-                    elapsed_ms=elapsed_ms,
-                    delay_seconds=delay_seconds,
-                )
-            )
+            loop_obj.create_task(self._disarm_elapsed_assume_in_thread())
         else:
-            asyncio.run_coroutine_threadsafe(
-                self._elapsed_assume_in_thread(
-                    arm=arm,
-                    elapsed_ms=elapsed_ms,
-                    delay_seconds=delay_seconds,
-                ),
-                loop_obj,
-            )
+            asyncio.run_coroutine_threadsafe(self._disarm_elapsed_assume_in_thread(), loop_obj)
 
-    async def _elapsed_assume_in_thread(
-        self,
-        *,
-        arm: bool,
-        elapsed_ms: int | None = None,
-        delay_seconds: float | None = None,
-    ) -> None:
+    async def _disarm_elapsed_assume_in_thread(self) -> None:
         async with self.change_session_lock:
             self.begin_change_session()
-            if arm:
-                self._arm_elapsed_assume_impl(elapsed_ms, delay_seconds=delay_seconds)
-            else:
-                self._disarm_elapsed_assume_impl()
+            self._disarm_elapsed_assume_impl()
             changed = self.end_change_session()
             if changed and self.state_change_callback:
                 self.state_change_callback(changed)
@@ -766,13 +720,13 @@ class DlnaState(object):
         """
         if self._thread_should_stop:
             return  # Already shutting down
-            
+
         self._thread_should_stop = True
-        
+
         # Wake the thread if it's sleeping
         running_loop = getattr(self, "running_loop", None)
         looping_event = getattr(self, "looping_wait_event", None)
-        
+
         if running_loop is not None and not running_loop.is_closed():
             def _wake():
                 if looping_event is not None:
@@ -784,7 +738,7 @@ class DlnaState(object):
                 pass
         elif looping_event is not None:
             looping_event.set()
-        
+
         # Wait for thread to finish
         if self.looping_thread is not None and self.looping_thread.is_alive():
             self.looping_thread.join(timeout=2.0)
@@ -1196,7 +1150,6 @@ class PlexDlnaAdapter(object):
         self._sm6_session_uri: Optional[str] = None
         self._sm6_last_queue_track_id: Optional[int] = None
         self._sm6_playlist_snapshot = None
-        self._sm6_queue_poll_counter = 0
         self._sm6_queue_base_offset = 0
         self._sm6_volume_timeline_task: Optional[asyncio.Task] = None
         self._sm6_play_notify_task: Optional[asyncio.Task] = None
@@ -1205,7 +1158,6 @@ class PlexDlnaAdapter(object):
         self._sm6_finalize_task: Optional[asyncio.Task] = None
         self._sm6_enqueued_tracks: tuple = ()
         self._sm6_track_rating_keys: dict[int, str] = {}
-        self._sm6_synced_tail_item_ids: tuple[int, ...] = ()
         self._sm6_last_play_mode: str | None = None
         self._sm6_last_album_metadata = None
         self._sm6_outbound_until: float | None = None
@@ -1219,7 +1171,6 @@ class PlexDlnaAdapter(object):
         # Latch so /player/timeline/poll returns disconnected="1" (push-only notify is not enough).
         self._sm6_plex_clients_detached = False
         self._sm6_detach_armed_at: float | None = None
-        self._sm6_last_plex_playlist_fingerprint: tuple | None = None
         # Content-only mirror (track_id sequence) — facade edits vs cursor advances.
         self._sm6_mirrored_content_fingerprint: tuple | None = None
         self._sm6_playlist_rebuild_backoff_until: float = 0.0
@@ -1262,8 +1213,6 @@ class PlexDlnaAdapter(object):
         self._sm6_session_uri = None
         self._sm6_enqueued_tracks = ()
         self._sm6_track_rating_keys = {}
-        self._sm6_synced_tail_item_ids = ()
-        self._sm6_last_plex_playlist_fingerprint = None
         self._sm6_mirrored_content_fingerprint = None
         self._sm6_last_queue_track_id = None
         self._sm6_playlist_snapshot = None
@@ -1340,12 +1289,12 @@ class PlexDlnaAdapter(object):
 
     async def _sm6_sync_on_connect(self) -> None:
         """On DLNA reconnect: clear on OFF/IDLE; else rebuild Plex playQueue from SM6."""
-        from plex.device_profiles import needs_plex_dlna_stream_url
+        from plex.device_profiles import is_sm6_like
         from plex.sm6_session_rules import sm6_connect_should_rebuild_from_playlist
 
         try:
             await self.dlna.get_data()
-            if not needs_plex_dlna_stream_url(self.dlna):
+            if not is_sm6_like(self.dlna):
                 return
             from dlna.sm6_control import Sm6Control
 
@@ -1434,28 +1383,28 @@ class PlexDlnaAdapter(object):
         # Only check during active transport operations
         if self._active_operation_id == 0:
             return False
-        
+
         # Only filter STOPPED state changes
         if 'state' not in changed_state or changed_state.state != "STOPPED":
             return False
-        
+
         # Check quirk setting
         from dlna.quirks import get_device_quirks
         quirks = get_device_quirks(self.dlna)
         if not quirks.get("ignore_premature_stopped", True):
             return False
-        
+
         # If we've seen PLAYING, STOPPED is legitimate
         if self._seen_playing_since_operation:
             return False
-        
+
         # Safety timeout: if operation started >10s ago, accept STOPPED
         if self._operation_start_time:
             elapsed = time.monotonic() - self._operation_start_time
             if elapsed > 10.0:
                 logger.debug("%s accepting STOPPED after %.1fs timeout", self.dlna.name, elapsed)
                 return False
-        
+
         logger.debug("%s ignoring premature STOPPED (no PLAYING seen yet)", self.dlna.name)
         return True
 
@@ -1479,7 +1428,7 @@ class PlexDlnaAdapter(object):
         # Don't re-trigger while a recovery is already in progress
         if self._in_false_stop_recovery:
             return False
-        
+
         # Only check for PLAYING -> STOPPED transitions
         if 'state' not in changed_state:
             return False
@@ -1487,34 +1436,34 @@ class PlexDlnaAdapter(object):
             return False
         if changed_state.old.get('state') != "PLAYING":
             return False
-        
+
         # Check if we're within the post-operation protection window
         if self._last_operation_finish_time is None:
             return False
-        
+
         time_since_finish = time.monotonic() - self._last_operation_finish_time
         if time_since_finish > self._post_operation_protection_window:
             return False
-        
+
         # Check if track just started (elapsed is low, indicating false stop not natural end)
         elapsed = self.state.elapsed if hasattr(self.state, 'elapsed') else 0
         duration = self.state.current_track_duration if hasattr(self.state, 'current_track_duration') else 0
-        
+
         # If elapsed is more than 5 seconds and track is substantial, this might be legitimate
         # (though still suspicious if within protection window)
         if elapsed > 5000 and duration > 0 and (duration - elapsed) > 5000:
             return False
-        
+
         logger.info("%s detected false STOP %.2fs after transport operation (elapsed=%dms, duration=%dms), triggering recovery",
                     self.dlna.name, time_since_finish, elapsed, duration)
-        
+
         # Clear the finish time to prevent infinite retry loops
         self._last_operation_finish_time = None
-        
+
         # Suppress auto-next during recovery and guard against re-trigger
         self._suppress_auto_next = True
         self._in_false_stop_recovery = True
-        
+
         # Schedule recovery: replay the current track
         async def recover_playback():
             try:
@@ -1526,7 +1475,7 @@ class PlexDlnaAdapter(object):
             finally:
                 self._suppress_auto_next = False
                 self._in_false_stop_recovery = False
-        
+
         asyncio.run_coroutine_threadsafe(recover_playback(), self.loop)
         return True
 
@@ -1610,8 +1559,8 @@ class PlexDlnaAdapter(object):
         return False
 
     def _is_sm6_renderer(self) -> bool:
-        from plex.device_profiles import is_sm6_like
         from dlna.dlna_device import devices as physical_devices
+        from plex.device_profiles import is_sm6_like
 
         member_uuids = _virtual_member_uuids(self.dlna)
         if member_uuids:
@@ -1624,9 +1573,9 @@ class PlexDlnaAdapter(object):
 
     async def _sm6_target_devices(self):
         """Physical SM6 devices to drive (direct or virtual group members)."""
+        from dlna.dlna_device import devices as physical_devices
         from dlna.sm6_rendering_control import pick_sm6_control_device
         from plex.device_profiles import is_sm6_like
-        from dlna.dlna_device import devices as physical_devices
 
         member_uuids = _virtual_member_uuids(self.dlna)
         if member_uuids:
@@ -1640,13 +1589,6 @@ class PlexDlnaAdapter(object):
         if is_sm6_like(self.dlna):
             return pick_sm6_control_device([self.dlna])
         return []
-
-    def _sm6_poll_uuids_sync(self) -> list[str]:
-        member_uuids = _virtual_member_uuids(self.dlna)
-        if member_uuids:
-            return list(member_uuids)
-        uuid = getattr(self.dlna, "uuid", None)
-        return [uuid] if uuid else []
 
     async def _sm6_send_key(self, key: str) -> None:
         from dlna.sm6_control import sm6_transport_key_pressed
@@ -1676,22 +1618,6 @@ class PlexDlnaAdapter(object):
         wait: bool = True,
     ):
         return await self._sm6_dispatcher().submit_transport(
-            fn,
-            label=label,
-            preempts_queue=preempts_queue,
-            wait=wait,
-        )
-
-    async def _sm6_run_control(
-        self,
-        fn,
-        *,
-        label: str,
-        preempts_queue: bool = False,
-        wait: bool = True,
-    ):
-        """Control lane (volume/mute/stop/play/pause/skip) — no queue preempt by default."""
-        return await self._sm6_dispatcher().submit_control(
             fn,
             label=label,
             preempts_queue=preempts_queue,
@@ -1925,7 +1851,7 @@ class PlexDlnaAdapter(object):
             return None
         if level is None:
             return None
-        from dlna.sm6_volume import device_to_step, device_to_plex
+        from dlna.sm6_volume import device_to_plex, device_to_step
 
         plex_vol = device_to_plex(level)
         self.state.volume = int(plex_vol)
@@ -2063,7 +1989,6 @@ class PlexDlnaAdapter(object):
         self._sm6_detach_armed_at = None
         self._sm6_sonoplay_owned_playback = True
         self._suppress_auto_next = False
-        self._sm6_last_plex_playlist_fingerprint = None
         self._sm6_plex_play_epoch += 1
         self._sm6_plex_play_in_progress = True
         self._sm6_clear_optimistic_play()
@@ -2127,7 +2052,6 @@ class PlexDlnaAdapter(object):
         self._sm6_relinquished_control = False
         self._sm6_plex_clients_detached = False
         self._sm6_detach_armed_at = None
-        self._sm6_last_plex_playlist_fingerprint = None
 
     def _sm6_publish_track_change(self, track, *, uri: str | None = None) -> None:
         """Push Plex title/duration as soon as the SM6 track changes."""
@@ -2224,31 +2148,6 @@ class PlexDlnaAdapter(object):
         ):
             return
         self._sm6_relinquish_control("external_playback")
-
-    def _sm6_uri_is_plex_resolvable(self, uri: str | None) -> bool:
-        from plex.sm6_sync import is_plex_resolvable_uri
-
-        return is_plex_resolvable_uri(uri)
-
-    async def _sm6_is_playlist_queue_coherent(self, playlist_state) -> bool:
-        """True when Plex playQueue already mirrors the SM6 playlist snapshot."""
-        if self.queue is None or playlist_state is None or playlist_state.length <= 0:
-            return False
-        fingerprint = self._sm6_playlist_fingerprint(playlist_state)
-        if fingerprint != self._sm6_last_plex_playlist_fingerprint:
-            return False
-        if playlist_state.current_track_id != self._sm6_last_queue_track_id:
-            return False
-        try:
-            plex_offset = await self.queue.selected_offset()
-            expected = self._sm6_queue_base_offset + playlist_state.media_queue_index
-            return plex_offset == expected
-        except Exception:
-            return False
-
-    def _sm6_detach_plex_session(self) -> None:
-        """Drop the Plex session view without stopping SM6 hardware playback."""
-        self._suppress_auto_next = True
 
     def _sm6_clear_optimistic_play(self) -> None:
         """Stop the elapsed timeline pusher (pause/stop/detach)."""
@@ -2617,41 +2516,21 @@ class PlexDlnaAdapter(object):
         # The session URI belongs to the current track only; never apply it to other entries.
         uri = fallback_uri or ""
 
-        # 1. ?ratingKey= query param (SonoPlay, SM6, or third-party tagger).
-        query_key = rating_key_from_query_param(uri)
-        if query_key:
+        # 1-3. ratingKey embedded in the URI: query param, PMS metadata URI, transcode object id.
+        for source, parse in (
+            ("query param", rating_key_from_query_param),
+            ("PMS URI", rating_key_from_pms_uri),
+            ("transcode object", rating_key_from_sonoplay_transcode_object),
+        ):
+            key = parse(uri)
+            if not key:
+                continue
             track = await self._sm6_fetch_track_for_rating_key(
-                query_key,
+                key,
                 entry,
                 track_id=track_id,
                 trust_id=True,
-                source="query param",
-            )
-            if track is not None:
-                return track
-
-        # 2. PMS metadata URI (first fallback after explicit query param).
-        pms_key = rating_key_from_pms_uri(uri)
-        if pms_key:
-            track = await self._sm6_fetch_track_for_rating_key(
-                pms_key,
-                entry,
-                track_id=track_id,
-                trust_id=True,
-                source="PMS URI",
-            )
-            if track is not None:
-                return track
-
-        # 3. SonoPlay transcode object id in stream URL.
-        transcode_key = rating_key_from_sonoplay_transcode_object(uri)
-        if transcode_key:
-            track = await self._sm6_fetch_track_for_rating_key(
-                transcode_key,
-                entry,
-                track_id=track_id,
-                trust_id=True,
-                source="transcode object",
+                source=source,
             )
             if track is not None:
                 return track
@@ -2883,26 +2762,6 @@ class PlexDlnaAdapter(object):
         await self._sm6_bind_current_track_to_queue()
         return changed
 
-    def _sm6_playlist_fingerprint(self, playlist_state) -> tuple | None:
-        if playlist_state is None or playlist_state.length <= 0:
-            return None
-        entries = []
-        for entry in playlist_state.tracks:
-            entries.append(
-                (
-                    entry.track_id,
-                    str(entry.title or "").casefold(),
-                    str(entry.artist or "").casefold(),
-                    str(entry.album or "").casefold(),
-                )
-            )
-        return (
-            playlist_state.length,
-            playlist_state.current_track_id,
-            playlist_state.media_queue_index,
-            tuple(entries),
-        )
-
     def _sm6_content_fingerprint(self, playlist_state) -> tuple | None:
         """Length + track_id sequence only (ignores cursor) for facade-edit detection."""
         if playlist_state is None or playlist_state.length <= 0:
@@ -2915,9 +2774,6 @@ class PlexDlnaAdapter(object):
     def _sm6_remember_mirrored_content(self, playlist_state) -> None:
         """Call only after Plex playQueue was rebuilt/verified to match *playlist_state*."""
         self._sm6_mirrored_content_fingerprint = self._sm6_content_fingerprint(
-            playlist_state,
-        )
-        self._sm6_last_plex_playlist_fingerprint = self._sm6_playlist_fingerprint(
             playlist_state,
         )
 
@@ -3568,24 +3424,6 @@ class PlexDlnaAdapter(object):
             return
         await self._sm6_clear_plex_detach_latch("plex_unsubscribe")
 
-    async def _sm6_poll_audio_source(self) -> None:
-        """Standalone audio-source poll (tests / manual). State loop uses state-poll batch."""
-        if not self._is_sm6_renderer():
-            return
-
-        try:
-            async def _read():
-                current = await self._sm6_control().get_current_audio_source_id()
-                return self._sm6_note_polled_audio_source(current)
-
-            detach_source = await self._sm6_run_read(_read, label="GetAudioSourceByNumber")
-        except Exception as exc:
-            logger.info("%s SM6 audio source poll failed: %s", self.dlna.name, exc)
-            return
-
-        if detach_source is not None:
-            await self._sm6_detach_plex_for_external_source(detach_source)
-
     def _sm6_note_playback_start(self, seconds: float = 5.0) -> None:
         """Short window where Plex stale volume=0 must not reach the hardware."""
         deadline = time.monotonic() + seconds
@@ -3697,16 +3535,16 @@ class PlexDlnaAdapter(object):
         if __debug__ or 'elapsed' not in changed_state.keys() or len(changed_state.keys()) > 2 or \
                 not (0 <= changed_state.elapsed - changed_state.old.elapsed <= 1000):
             logger.debug("%s state change notified %s", self.dlna.name, changed_state.toDict())
-        
+
         # Track PLAYING state for premature STOPPED detection
         if 'state' in changed_state and changed_state.state == "PLAYING":
             self._seen_playing_since_operation = True
-        
+
         # Check for premature STOPPED that should be ignored (LMS-uPnP #63, go2tv #43)
         if self._should_ignore_premature_stopped(changed_state):
             self.state.update(state="TRANSITIONING")
             return
-        
+
         if self._active_operation_id:
             if 'current_uri' in changed_state:
                 if changed_state.current_uri == self._active_target_uri:
@@ -3816,7 +3654,7 @@ class PlexDlnaAdapter(object):
         # Skip stat tracking if this device is being controlled by a virtual device
         if self._controlled_by_virtual_device:
             return
-            
+
         if 'state' not in changed_state.keys():
             return
         now = datetime.now(timezone.utc)
@@ -4010,8 +3848,8 @@ class PlexDlnaAdapter(object):
             part_key,
         )
 
-        from plex.device_profiles import needs_plex_dlna_stream_url
-        if needs_plex_dlna_stream_url(self.dlna):
+        from plex.device_profiles import is_sm6_like
+        if is_sm6_like(self.dlna):
             total = await self.queue.total_count()
             multi_track_queue = math.isinf(total) or int(total) > 1
             if not multi_track_queue:
@@ -4084,10 +3922,10 @@ class PlexDlnaAdapter(object):
             logger.info("%s high-bitrate track detected: '%s' by %s (%s kbps, %s Hz)",
                         self.dlna.name, title, artist, bitrate, sample_rate)
             logger.info("%s using Plex transcode for Sonos compatibility", self.dlna.name)
-        
+
         async with self._transport_lock:
             self._transport_cancel_requested = False
-            url = await self.queue.url_for_track(track, force_transcode=needs_transcode, dlna_device=self.dlna)
+            url = await self.queue.url_for_track(track, force_transcode=needs_transcode)
             operation_id = self._start_transport_operation(url)
             self._active_operation_target_paused = paused
             try:
@@ -4221,47 +4059,6 @@ class PlexDlnaAdapter(object):
                 break
         return await self.queue.available_tracks()
 
-    async def _sm6_album_track_counts(self, parent_keys: set[str]) -> dict[str, int]:
-        counts: dict[str, int] = {}
-        for parent_key in parent_keys:
-            if not parent_key:
-                continue
-            metadata = await self.plex_lib.fetch_metadata(f"/library/metadata/{parent_key}")
-            if metadata is None:
-                continue
-            leaf_count = getattr(metadata, "leafCount", None)
-            try:
-                counts[parent_key] = int(leaf_count) if leaf_count is not None else 0
-            except (TypeError, ValueError):
-                counts[parent_key] = 0
-        return counts
-
-    async def _plan_sm6_queue_segments(self, tracks):
-        from plex.sm6_queue_plan import plan_queue_segments
-
-        parent_keys = {
-            str(getattr(track, "parentRatingKey", "") or "")
-            for track in tracks
-            if getattr(track, "parentRatingKey", None)
-        }
-        album_counts = await self._sm6_album_track_counts(parent_keys)
-        transcode_keys: set[str] = set()
-        if self.queue is not None:
-            for track in tracks:
-                if await self.queue.track_needs_transcode(track):
-                    rating_key = getattr(track, "ratingKey", None)
-                    if rating_key is not None:
-                        transcode_keys.add(str(rating_key))
-        return plan_queue_segments(
-            tracks,
-            album_counts,
-            is_track_playable=(
-                (lambda track, keys=transcode_keys: str(getattr(track, "ratingKey", "")) not in keys)
-                if transcode_keys
-                else None
-            ),
-        )
-
     async def _sm6_resolve_track_playback(
         self,
         track,
@@ -4333,21 +4130,6 @@ class PlexDlnaAdapter(object):
 
         return re.sub(r"(X-Plex-Token=)[^&]+", r"\1***", url)
 
-    @staticmethod
-    def _sm6_initial_queue_action(
-        *,
-        segment_kind: str,
-        replace_transcode_queue: bool = False,
-        replace_playlist_queue: bool = False,
-    ) -> str:
-        from dlna.sm6_queue import initial_sm6_queue_action
-
-        return initial_sm6_queue_action(
-            segment_kind=segment_kind,
-            replace_transcode_queue=replace_transcode_queue,
-            replace_playlist_queue=replace_playlist_queue,
-        )
-
     async def _play_sm6_track(
         self,
         track,
@@ -4377,7 +4159,6 @@ class PlexDlnaAdapter(object):
         from dlna.sm6_control import Sm6Control
         from dlna.sm6_queue import sm6_action_for_enqueue
         from plex.url_resolver import get_url_resolver
-        from settings import settings
 
         logger.info(
             "%s SM6 ensure ready before track QueueFolder title=%r",
@@ -4426,7 +4207,7 @@ class PlexDlnaAdapter(object):
             extra_info=extra_info,
         )
         if skip_fallback and not play_from_id and not paused:
-            await self._sm6_skip_to_track(skip_fallback)
+            await self._sm6_skip_to_track_unlocked(sm6, skip_fallback)
 
         self.current_track_info = track
         self._sm6_session_uri = url
@@ -4542,9 +4323,9 @@ class PlexDlnaAdapter(object):
             media_kind="album",
             track_hint=track_hint,
         )
-        from plex.url_resolver import track_skip_count
-        from plex.dlna_stream_cache import object_id_from_stream_url
         from dlna.sm6_queue import QUEUE_ACTION_PLAY_FROM_HERE, play_from_here_extra_info
+        from plex.dlna_stream_cache import object_id_from_stream_url
+        from plex.url_resolver import track_skip_count
 
         selected_key = str(getattr(selected, "ratingKey", "") or "")
         list_skip = 0
@@ -4693,7 +4474,6 @@ class PlexDlnaAdapter(object):
         paused: bool = False,
         plex_takeover: bool = False,
     ) -> None:
-        from dlna.sm6_queue import sm6_action_for_enqueue
         from plex.url_resolver import get_url_resolver
 
         await self._ensure_sm6_ready(plex_takeover=plex_takeover)
@@ -4719,13 +4499,17 @@ class PlexDlnaAdapter(object):
             paused=paused,
             playlist_item=True,
         )
-        from dlna.sm6_queue import QUEUE_ACTION_PLAY_FROM_HERE, play_from_here_extra_info
+        from dlna.sm6_queue import (
+            QUEUE_ACTION_PLAY_FROM_HERE,
+            initial_sm6_queue_action,
+            play_from_here_extra_info,
+        )
 
         if play_from_id:
             action = QUEUE_ACTION_PLAY_FROM_HERE
             extra_info = play_from_here_extra_info(play_from_id)
         else:
-            action = self._sm6_initial_queue_action(
+            action = initial_sm6_queue_action(
                 segment_kind="track",
                 replace_playlist_queue=replace_playlist_queue,
             )
@@ -4821,24 +4605,13 @@ class PlexDlnaAdapter(object):
             tracks = await self._all_queue_tracks()
             queue_tracks = tracks[start_index:]
             if len(queue_tracks) <= 1:
-                self._sm6_synced_tail_item_ids = ()
                 await self._sm6_realign_plex_queue_with_sm6()
                 return
 
-            segments = await self._plan_sm6_queue_segments(queue_tracks)
-            album_segments = sum(1 for segment in segments if segment.kind == "album")
-            logger.info(
-                "%s SM6 playlist tail plan: %s track(s) -> %s segment(s) "
-                "(plan had %s album container(s); APPEND is one SOAP job per track)",
-                self.dlna.name,
-                len(queue_tracks),
-                len(segments),
-                album_segments,
-            )
-
             enqueued_keys = {str(getattr(first_track, "ratingKey", "") or "")}
             append_count = 0
-            for segment in segments:
+            # One dispatcher queue job per track APPEND so poll/control can interleave.
+            for track in queue_tracks:
                 if dispatcher.current_generation() != generation:
                     logger.info(
                         "%s SM6 playlist tail fill aborted (generation %s -> %s)",
@@ -4847,60 +4620,44 @@ class PlexDlnaAdapter(object):
                         dispatcher.current_generation(),
                     )
                     return
-
-                tracks_to_add = [
-                    track
-                    for track in segment.tracks
-                    if str(getattr(track, "ratingKey", "") or "") not in enqueued_keys
-                ]
-                if not tracks_to_add:
+                if str(getattr(track, "ratingKey", "") or "") in enqueued_keys:
+                    continue
+                try:
+                    didl, _, _, _ = await self._sm6_resolve_track_playback(
+                        track,
+                        resolver,
+                        paused=paused,
+                        playlist_item=True,
+                    )
+                except Exception as exc:
+                    # One unresolvable track must not drop the rest of the queue.
+                    logger.warning(
+                        "%s SM6 tail skip track=%r ratingKey=%s: %s",
+                        self.dlna.name,
+                        getattr(track, "title", "?"),
+                        getattr(track, "ratingKey", "?"),
+                        exc,
+                    )
                     continue
 
-                # One dispatcher queue job per track APPEND so poll/control can interleave.
-                for track in tracks_to_add:
-                    if dispatcher.current_generation() != generation:
-                        return
-                    try:
-                        didl, _, _, _ = await self._sm6_resolve_track_playback(
-                            track,
-                            resolver,
-                            paused=paused,
-                            playlist_item=True,
-                        )
-                    except Exception as exc:
-                        # One unresolvable track must not drop the rest of the queue.
-                        logger.warning(
-                            "%s SM6 tail skip track=%r ratingKey=%s: %s",
-                            self.dlna.name,
-                            getattr(track, "title", "?"),
-                            getattr(track, "ratingKey", "?"),
-                            exc,
-                        )
-                        continue
-
-                    async def _append_track(didl=didl) -> None:
-                        await sm6.queue_folder(
-                            didl,
-                            action=sm6_action_for_enqueue("add"),
-                            server_udn=server_udn,
-                        )
-
-                    await self._sm6_run_queue(
-                        _append_track,
-                        label=f"tail APPEND {getattr(track, 'ratingKey', '?')}",
+                async def _append_track(didl=didl) -> None:
+                    await sm6.queue_folder(
+                        didl,
+                        action=sm6_action_for_enqueue("add"),
+                        server_udn=server_udn,
                     )
-                    enqueued_keys.add(str(getattr(track, "ratingKey", "") or ""))
-                    append_count += 1
-                    self._sm6_mark_outbound_activity(15.0)
-                    if not paused and append_count % 4 == 0:
-                        self._sm6_wake_waiters()
+
+                await self._sm6_run_queue(
+                    _append_track,
+                    label=f"tail APPEND {getattr(track, 'ratingKey', '?')}",
+                )
+                enqueued_keys.add(str(getattr(track, "ratingKey", "") or ""))
+                append_count += 1
+                self._sm6_mark_outbound_activity(15.0)
+                if not paused and append_count % 4 == 0:
+                    self._sm6_wake_waiters()
 
             self._sm6_enqueued_tracks = tuple(queue_tracks)
-            self._sm6_synced_tail_item_ids = tuple(
-                int(track.playQueueItemID)
-                for track in queue_tracks[1:]
-                if getattr(track, "playQueueItemID", None) is not None
-            )
             logger.info(
                 "%s SM6 tail enqueued %d track(s) via %d extra QueueFolder call(s)",
                 self.dlna.name,
@@ -4930,10 +4687,6 @@ class PlexDlnaAdapter(object):
             )
             await sm6.skip_next()
             await asyncio.sleep(_SM6_ALBUM_PLAY_SKIP_SETTLE_SECONDS)
-
-    async def _sm6_skip_to_track(self, count: int) -> None:
-        sm6 = self._sm6_control()
-        await self._sm6_skip_to_track_unlocked(sm6, count)
 
     async def _sm6_kick_playback_timeline(
         self,
@@ -5048,9 +4801,6 @@ class PlexDlnaAdapter(object):
         await self._sm6_send_key("PLAY_PAUSE")
         self._sm6_enter_playing()
         self._sm6_arm_timeline_after_http(elapsed_ms=int(self.state.elapsed or 0))
-
-    async def _play_sm6_queue_folder(self, track, *, offset: int = 0, paused: bool = False) -> None:
-        await self._play_sm6_track(track, offset=offset, paused=paused)
 
     def _reset_active_operation_tracking(self) -> None:
         if not self._active_operation_id or not self._active_target_uri:
@@ -5289,7 +5039,7 @@ class PlexDlnaAdapter(object):
             for op in insert_ops:
                 await self._sm6_apply_queue_edit_op(sm6, op, plex_tail_tracks=new_tail_tracks)
         else:
-            from plex.sm6_queue_edit import Sm6ClearQueueTail, Sm6InsertTrack, Sm6MoveTrack
+            from plex.sm6_queue_edit import Sm6ClearQueueTail, Sm6InsertTrack
 
             if cleared_tail and not new_tail_tracks:
                 reconcile_ops = []
@@ -5305,7 +5055,6 @@ class PlexDlnaAdapter(object):
                     state = self._sm6_playlist_snapshot
                     break
 
-        self._sm6_synced_tail_item_ids = tuple(new_tail_ids)
         await self._sm6_refresh_playlist_snapshot(fetch_tracks=True)
         self._sm6_remember_mirrored_content(self._sm6_playlist_snapshot)
         self._sm6_wake_waiters()

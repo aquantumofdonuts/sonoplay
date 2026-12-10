@@ -1,8 +1,8 @@
 import logging
+import math
 
 from dotmap import DotMap
 from starlette.datastructures import URL, QueryParams
-import math
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +157,7 @@ class PlayQueue(object):
         repeat: int,
     ) -> "PlayQueue":
         """Build playQueue one item at a time (preserves duplicates and multi-album order)."""
-        from urllib.parse import quote, urlencode
+        from urllib.parse import urlencode
 
         await cls._ensure_machine_id(plex_lib)
         first_key = rating_keys[0]
@@ -365,15 +365,6 @@ class PlayQueue(object):
         logger.info("playQueue cleared on Plex server id=%s", play_queue_id)
         return True
 
-    async def clear_on_server(self) -> bool:
-        """Clear this playQueue on the Plex server."""
-        play_queue_id = self.play_queue_id_from_container(self.container_key)
-        if self.info is not None and getattr(self.info, "playQueueID", None) is not None:
-            play_queue_id = int(self.info.playQueueID)
-        if play_queue_id is None:
-            return False
-        return await self.clear_server_play_queue(self.plex_lib, play_queue_id)
-
     @staticmethod
     def _rating_key_from_metadata_key(key: str) -> str | None:
         rating_from_key = key.rstrip("/").rsplit("/", 1)[-1]
@@ -468,8 +459,9 @@ class PlayQueue(object):
         Plex PMS rejects ``start.mp3`` / ``protocol=http`` with 400
         (``unable to find a matching profile``). Requires Generic profile.
         """
-        from urllib.parse import quote
         import uuid
+        from urllib.parse import quote
+
         from settings import settings
 
         key = str(rating_key).strip()
@@ -543,36 +535,13 @@ class PlayQueue(object):
 
         return build_sm6_transcode_proxy_url(str(rating_key), device_uuid)
 
-    async def url_for_track(self, track, force_transcode=False, dlna_device=None):
+    async def url_for_track(self, track, force_transcode=False):
         """
         Get the URL for a track, using transcoding if needed.
         """
-        from plex.device_profiles import needs_plex_dlna_stream_url
-
         if force_transcode:
             logger.info("Using Plex transcode for high-bitrate track: %s", getattr(track, 'title', 'Unknown'))
             return self.build_transcode_url(track)
-
-        if dlna_device and needs_plex_dlna_stream_url(dlna_device):
-            from plex.url_resolver import get_url_resolver
-            resolver = get_url_resolver()
-            try:
-                url = await resolver.resolve_stream_url(track)
-            except LookupError as exc:
-                logger.error(
-                    "Plex DLNA :32469 resolution failed for %s (ratingKey=%s): %s",
-                    getattr(track, "title", "?"),
-                    getattr(track, "ratingKey", "?"),
-                    exc,
-                )
-                raise
-            logger.info(
-                "Resolved Plex DLNA :32469 URL for %s (ratingKey=%s): %s",
-                getattr(track, "title", "?"),
-                getattr(track, "ratingKey", "?"),
-                url,
-            )
-            return url
 
         return self.plex_lib.build_url(track.Media[0].Part[0].key)
 
@@ -661,15 +630,15 @@ class PlayQueue(object):
         Returns True if playable, False if it should be skipped.
         """
         from settings import settings
-        
+
         # Get configured thresholds
         threshold_kbps = settings.audio_transcode_threshold_kbps
         sample_limit_hz = settings.audio_transcode_max_sample_rate_hz
-        
+
         # If no thresholds configured, allow everything
         if not threshold_kbps and not sample_limit_hz:
             return True
-        
+
         try:
             # Extract media info
             media = self._track_media(track)
@@ -690,14 +659,6 @@ class PlayQueue(object):
         except Exception as exc:
             logger.debug("is_track_playable fallback playable=True: %s", exc)
             return True  # On error, assume playable
-
-    async def snapshot_item_ids(self) -> tuple[set, int, int | None]:
-        """Loaded IDs, selected offset, and current playQueueItemID."""
-        await self.get_info()
-        item_ids = {track.playQueueItemID for track in self.info.Metadata}
-        offset = await self.selected_offset()
-        selected_id = await self.selected_item_id()
-        return item_ids, offset, selected_id
 
     async def allow_shuffle(self):
         info = await self.get_info()
@@ -767,38 +728,6 @@ class PlayQueue(object):
     async def selected_offset(self):
         info = await self.get_info()
         return info.playQueueSelectedItemOffset
-
-    async def select_track_by_metadata(
-        self,
-        *,
-        rating_key: str,
-        title: str | None = None,
-        artist: str | None = None,
-        album: str | None = None,
-    ) -> bool:
-        """Select a track in the playQueue by exact ratingKey only."""
-        await self.get_info()
-        key = str(rating_key or "").strip()
-        if not key.isdigit():
-            return False
-        total = await self.total_count()
-        if math.isinf(total):
-            total = await self.available_count()
-        for offset in range(int(total)):
-            try:
-                track = await self.track(offset)
-            except (IndexError, ValueError):
-                break
-            if str(getattr(track, "ratingKey", "")) == key:
-                await self.set_selected_offset(offset)
-                logger.info(
-                    "queue matched ratingKey offset=%s ratingKey=%s title=%s",
-                    offset,
-                    key,
-                    getattr(track, "title", title or "?"),
-                )
-                return True
-        return False
 
     async def get_track_info(self):
         track = await self.selected_track()

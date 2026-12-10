@@ -6,11 +6,9 @@ from dlna.volume_curve import (
     PERCEPTUAL_DB_PER_HALVING,
     VOLUME_STEPS,
     _db_for_device,
-    _device_for_db,
     _target_db_for_ui,
     device_step,
     device_to_ui,
-    quantize_device_up,
     ui_to_device,
 )
 
@@ -50,7 +48,6 @@ def test_ui_to_device_halving_snap() -> None:
 
 def test_calibration_anchors_db() -> None:
     assert _db_for_device(1 / VOLUME_STEPS) == pytest.approx(-88.0)
-    assert _device_for_db(-79.0) == pytest.approx(2 / VOLUME_STEPS, abs=1e-9)
 
 
 def test_device_to_ui_inverse_halving() -> None:
@@ -61,8 +58,3 @@ def test_device_to_ui_inverse_halving() -> None:
 def test_curve_is_monotonic() -> None:
     samples = [ui_to_device(x / 100) for x in range(101)]
     assert all(a <= b for a, b in zip(samples, samples[1:], strict=False))
-
-
-def test_quantize_device_up_snaps_to_grid() -> None:
-    assert quantize_device_up(0.0) == 0.0
-    assert quantize_device_up(0.1) == pytest.approx(3 / VOLUME_STEPS)

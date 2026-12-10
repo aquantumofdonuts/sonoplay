@@ -6,8 +6,6 @@ import pytest
 
 from dlna.sm6_volume import (
     plex_for_step,
-    plex_to_step,
-    plexamp_step_volume_percent,
     plexamp_volume_step,
 )
 from dlna.volume_curve import VOLUME_STEPS
@@ -19,31 +17,33 @@ def test_plex_for_step_endpoints() -> None:
     assert plex_for_step(VOLUME_STEPS) == 100
 
 
-def test_plexamp_step_up_one_step() -> None:
+def test_plexamp_volume_step_up_one_step() -> None:
     current = plex_for_step(14)
     requested = current + 4
-    stepped = plexamp_step_volume_percent(
+    stepped = plexamp_volume_step(
         current, requested, hardware_step=14, max_step_delta=8,
     )
-    assert stepped == plex_for_step(15)
+    assert stepped == 15
+    assert plex_for_step(stepped) == plex_for_step(15)
 
 
-def test_plexamp_step_down_one_step() -> None:
+def test_plexamp_volume_step_down_one_step() -> None:
     current = plex_for_step(14)
     requested = current - 4
-    stepped = plexamp_step_volume_percent(
+    stepped = plexamp_volume_step(
         current, requested, hardware_step=14, max_step_delta=8,
     )
-    assert stepped == plex_for_step(13)
+    assert stepped == 13
+    assert plex_for_step(stepped) == plex_for_step(13)
 
 
-def test_plexamp_step_from_mute_to_step_one() -> None:
-    stepped = plexamp_step_volume_percent(0, 4, hardware_step=0, max_step_delta=8)
-    assert stepped == plex_for_step(1)
+def test_plexamp_volume_step_from_mute_to_step_one() -> None:
+    stepped = plexamp_volume_step(0, 4, hardware_step=0, max_step_delta=8)
+    assert stepped == 1
 
 
 def test_plexamp_step_large_delta_uses_absolute() -> None:
-    assert plexamp_step_volume_percent(20, 60, max_step_delta=8) is None
+    assert plexamp_volume_step(20, 60, max_step_delta=8) is None
 
 
 def test_plexamp_step_zero_delta_unchanged() -> None:

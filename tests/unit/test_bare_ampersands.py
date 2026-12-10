@@ -1,5 +1,5 @@
-from utils import escape_bare_ampersands, xml2dict
 from tests.fixtures.network import FAKE_HOST_IP
+from utils import escape_bare_ampersands, xml2dict
 
 STREAM_URL = (
     f"http://{FAKE_HOST_IP}:32400/audio/start.mp3"

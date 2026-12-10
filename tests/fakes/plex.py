@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
-from tests.fixtures.plex_tracks import FAKE_TRACK_KEY_A, hi_res_flac_track
+from tests.fixtures.plex_tracks import hi_res_flac_track
 
 
 def make_album_tracks(

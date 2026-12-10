@@ -20,17 +20,3 @@ def is_sm6_like(device) -> bool:
     ):
         return True
     return "stream magic" in name
-
-
-def _legacy_cambridge_stream_magic(device) -> bool:
-    return is_sm6_like(device)
-
-
-def needs_plex_dlna_stream_url(device) -> bool:
-    """True for legacy Stream Magic renderers that need Plex :32469 object URLs."""
-    return is_sm6_like(device)
-
-
-def is_legacy_cambridge_stream_magic(device) -> bool:
-    """Public alias used by volume routing."""
-    return is_sm6_like(device)

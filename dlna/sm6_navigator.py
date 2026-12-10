@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 import xml.sax.saxutils
 
+from dlna.sm6_playlist import _soap_body
+
 _UUVOL_CONTROL_NS = "urn:UuVol-com:service:UuVolControl:5"
 
 IS_REGISTERED_NAVIGATOR_NAME_ACTION = f'"{_UUVOL_CONTROL_NS}#IsRegisteredNavigatorName"'
@@ -14,18 +16,9 @@ IS_REGISTERED = re.compile(r"<IsRegistered>(\d+)</IsRegistered>", re.IGNORECASE)
 RET_NAVIGATOR_ID = re.compile(r"<RetNavigatorId>([^<]*)</RetNavigatorId>", re.IGNORECASE)
 
 
-def _soap_envelope(inner: str) -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" '
-        'xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
-        f"<s:Body>{inner}</s:Body></s:Envelope>"
-    )
-
-
 def build_is_registered_navigator_name_body(name: str) -> str:
     escaped = xml.sax.saxutils.escape(name)
-    return _soap_envelope(
+    return _soap_body(
         f'<u:IsRegisteredNavigatorName xmlns:u="{_UUVOL_CONTROL_NS}">'
         f"<NavigatorName>{escaped}</NavigatorName>"
         "</u:IsRegisteredNavigatorName>"
@@ -34,7 +27,7 @@ def build_is_registered_navigator_name_body(name: str) -> str:
 
 def build_register_named_navigator_body(name: str) -> str:
     escaped = xml.sax.saxutils.escape(name)
-    return _soap_envelope(
+    return _soap_body(
         f'<u:RegisterNamedNavigator xmlns:u="{_UUVOL_CONTROL_NS}">'
         f"<NewNavigatorName>{escaped}</NewNavigatorName>"
         "</u:RegisterNamedNavigator>"
@@ -42,7 +35,7 @@ def build_register_named_navigator_body(name: str) -> str:
 
 
 def build_register_navigator_body() -> str:
-    return _soap_envelope(f'<u:RegisterNavigator xmlns:u="{_UUVOL_CONTROL_NS}"/>')
+    return _soap_body(f'<u:RegisterNavigator xmlns:u="{_UUVOL_CONTROL_NS}"/>')
 
 
 def parse_ret_navigator_id(xml: str) -> str | None:

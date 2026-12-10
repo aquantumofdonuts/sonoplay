@@ -17,6 +17,37 @@ from dlna.sm6_navigator import (
     parse_queue_folder_result,
     parse_ret_navigator_id,
 )
+from dlna.sm6_playlist import (
+    DELETE_PLAYLIST_TRACK_ACTION,
+    GET_CURRENT_PLAYLIST_TRACK_ACTION,
+    GET_MEDIA_QUEUE_INDEX_ACTION,
+    GET_PLAYLIST_LENGTH_ACTION,
+    GET_PLAYLIST_TRACK_DETAILS_ACTION,
+    INSERT_PLAYLIST_TRACK_ACTION,
+    MOVE_PLAYLIST_TRACK_ACTION,
+    SET_CURRENT_PLAYLIST_TRACK_ACTION,
+    Sm6PlaylistEntry,
+    Sm6PlaylistState,
+    build_delete_playlist_track_body,
+    build_get_current_playlist_track_body,
+    build_get_media_queue_index_body,
+    build_get_playlist_length_body,
+    build_get_playlist_track_details_body,
+    build_insert_playlist_track_body,
+    build_move_playlist_track_body,
+    build_set_current_playlist_track_body,
+    parse_current_playlist_track_id,
+    parse_media_queue_index,
+    parse_playlist_length,
+    parse_playlist_track_details,
+)
+from dlna.sm6_power import (
+    GET_POWER_STATE_ACTION,
+    SET_POWER_STATE_ACTION,
+    build_get_power_state_body,
+    build_set_power_state_body,
+    parse_power_state,
+)
 from dlna.sm6_queue import (
     DELETE_ALL_SOAP_ACTION,
     GET_REPEAT_SOAP_ACTION,
@@ -37,46 +68,11 @@ from dlna.sm6_queue import (
 )
 from dlna.sm6_simple_remote import (
     KEY_INFO,
-    KEY_PLAY_PAUSE,
     KEY_SKIP_NEXT,
-    KEY_SKIP_PREVIOUS,
     KEY_STOP,
     SIMPLE_REMOTE_SOAP_ACTION,
     build_key_pressed_body,
     simple_remote_invoke_url,
-)
-from dlna.sm6_playlist import (
-    GET_CURRENT_PLAYLIST_TRACK_ACTION,
-    GET_MEDIA_QUEUE_INDEX_ACTION,
-    GET_PLAYLIST_LENGTH_ACTION,
-    GET_PLAYLIST_TRACK_DETAILS_ACTION,
-    SET_CURRENT_PLAYLIST_TRACK_ACTION,
-    Sm6PlaylistEntry,
-    Sm6PlaylistState,
-    build_get_current_playlist_track_body,
-    build_get_media_queue_index_body,
-    build_get_playlist_length_body,
-    build_get_playlist_track_details_body,
-    build_set_current_playlist_track_body,
-    parse_current_playlist_track_id,
-    parse_media_queue_index,
-    parse_playlist_length,
-    parse_playlist_track_details,
-)
-from dlna.sm6_playlist_edit import (
-    DELETE_PLAYLIST_TRACK_ACTION,
-    INSERT_PLAYLIST_TRACK_ACTION,
-    MOVE_PLAYLIST_TRACK_ACTION,
-    build_delete_playlist_track_body,
-    build_insert_playlist_track_body,
-    build_move_playlist_track_body,
-)
-from dlna.sm6_power import (
-    GET_POWER_STATE_ACTION,
-    SET_POWER_STATE_ACTION,
-    build_get_power_state_body,
-    build_set_power_state_body,
-    parse_power_state,
 )
 from dlna.sm6_sources import (
     AUDIO_SOURCE_MEDIA_PLAYER,
@@ -441,17 +437,11 @@ class Sm6Control:
             label=f"KeyPressed {key}",
         )
 
-    async def play_pause(self) -> None:
-        await self.key_pressed(KEY_PLAY_PAUSE)
-
     async def stop(self) -> None:
         await self.key_pressed(KEY_STOP)
 
     async def skip_next(self) -> None:
         await self.key_pressed(KEY_SKIP_NEXT)
-
-    async def skip_previous(self) -> None:
-        await self.key_pressed(KEY_SKIP_PREVIOUS)
 
     async def _read_power_state_unlocked(self) -> str | None:
         xml = await self._post(
@@ -532,31 +522,7 @@ class Sm6Control:
         )
 
     async def get_playlist_length(self) -> int:
-        xml = await self._post(
-            reciva_radio_invoke_url(self._description_url),
-            build_get_playlist_length_body(),
-            GET_PLAYLIST_LENGTH_ACTION,
-            label="GetPlaylistLength",
-        )
-        return parse_playlist_length(xml)
-
-    async def get_media_queue_index(self) -> int:
-        xml = await self._post(
-            reciva_radio_invoke_url(self._description_url),
-            build_get_media_queue_index_body(),
-            GET_MEDIA_QUEUE_INDEX_ACTION,
-            label="GetMediaQueueIndex",
-        )
-        return parse_media_queue_index(xml)
-
-    async def get_current_playlist_track_id(self) -> int:
-        xml = await self._post(
-            reciva_radio_invoke_url(self._description_url),
-            build_get_current_playlist_track_body(),
-            GET_CURRENT_PLAYLIST_TRACK_ACTION,
-            label="GetCurrentPlaylistTrack",
-        )
-        return parse_current_playlist_track_id(xml)
+        return await self._get_playlist_length_unlocked()
 
     async def get_current_queue_position(self) -> tuple[int, int]:
         """Read current track and queue index (parallel SOAP requests)."""

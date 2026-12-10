@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
-from settings import settings
+from settings import atomic_write_json, settings
 
 logger = logging.getLogger(__name__)
 
@@ -71,11 +71,7 @@ def _persist() -> None:
     path = cache_path()
     payload = {"locations": _locations}
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        atomic_write_json(path, payload)
     except OSError as exc:
         logger.warning("Could not persist DLNA reject cache: %s", exc)
 
@@ -128,13 +124,3 @@ def remember_rejection(
     )
 
 
-def forget_location(location_url: str) -> bool:
-    """Remove one cached rejection (manual recovery)."""
-    _ensure_loaded()
-    key = normalize_location_url(location_url)
-    with _lock:
-        if key not in _locations:
-            return False
-        del _locations[key]
-        _persist()
-        return True

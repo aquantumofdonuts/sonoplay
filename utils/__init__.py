@@ -1,11 +1,11 @@
-import aiohttp
 import re
+from datetime import datetime, timedelta
+
+import aiohttp
 import xmltodict
 from dotmap import DotMap
 
 from settings import settings
-from datetime import timedelta, datetime
-
 
 UPNP_AVT_SERVICE_TYPE = "urn:schemas-upnp-org:service:AVTransport:1"
 UPNP_RC_SERVICE_TYPE = "urn:schemas-upnp-org:service:RenderingControl:1"
@@ -63,7 +63,7 @@ def require_valid_uuid(uuid: str | None) -> None:
         HTTPException: 400 status code if UUID format is invalid
     """
     from fastapi import HTTPException
-    
+
     if not is_valid_device_uuid(uuid):
         raise HTTPException(
             status_code=400,

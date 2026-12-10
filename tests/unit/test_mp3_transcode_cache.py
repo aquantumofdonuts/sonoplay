@@ -6,7 +6,6 @@ from pathlib import Path
 import pytest
 
 from plex.mp3_transcode_cache import (
-    cache_path_for,
     ensure_transcoded_mp3,
     ffmpeg_mp3_file_args,
 )

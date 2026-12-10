@@ -18,13 +18,14 @@
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 
-from pydantic_settings import BaseSettings
-from pathlib import Path
-from datetime import datetime, timezone
 import json
 import logging
 import os
 import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from pydantic_settings import BaseSettings
 
 logger = logging.getLogger(__name__)
 
@@ -34,23 +35,23 @@ _data_lock = threading.RLock()
 
 def atomic_write_json(path: Path, data: dict) -> None:
     """Write JSON data atomically using temp file + rename.
-    
+
     This prevents data corruption if the process is killed or crashes
     during a write operation.  Falls back to direct write if the temp
     file cannot be created (e.g. directory owned by root in Docker).
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    
+
     # Write to temp file in same directory (for atomic rename)
     temp_path = path.with_suffix(path.suffix + ".tmp")
-    
+
     try:
         with open(temp_path, mode="w") as f:
             json.dump(data, f, indent=4)
             f.flush()
             os.fsync(f.fileno())  # Ensure data is on disk
-        
+
         # Atomic rename (works on POSIX, overwrites target if exists)
         os.replace(temp_path, path)
     except PermissionError:
@@ -108,17 +109,15 @@ class Settings(BaseSettings):
     # and max 48kHz sample rate. CD quality is 1411 kbps at 44.1kHz.
     audio_transcode_threshold_kbps: int | None = 1500  # Safe default for most DLNA
     audio_transcode_max_sample_rate_hz: int | None = 48000  # Max for Sonos/most DLNA
-    # Target output bitrate when Plex transcodes (musicBitrate); not the trigger threshold.
-    audio_transcode_target_kbps: int = 320
     # SM6 proxy: constant MP3 bitrate (320, then 256, 192 or 128 if buffering issues).
     audio_transcode_proxy_kbps: int = 320
-    
+
     # HTTP timeout settings (in seconds)
     http_timeout_default: float = 10.0  # Default timeout for all requests
     http_timeout_connect: float = 5.0   # Connection timeout
     http_timeout_plex_tv: float = 10.0  # Timeout for plex.tv API requests
     http_timeout_dlna: float = 10.0     # Timeout for local DLNA device requests (was 5.0, see issue #10)
-    
+
     # Subscription and polling settings
     subscriber_ttl_seconds: int = 300   # How long before idle subscribers are cleaned up
     dlna_subscribe_timeout: int = 120   # DLNA event subscription timeout
@@ -136,7 +135,7 @@ class Settings(BaseSettings):
     plex_music_library_key: str | None = None
     plex_dlna_musique_id: str | None = None
     plex_dlna_music_folder_id: str | None = None
-    
+
     # SM6 settings
     sm6_plex_navigator_name: str | None = None
     sm6_plex_navigator_id: str | None = None
@@ -298,5 +297,6 @@ settings = Settings()
 
 # Initialize DataStore with settings instance
 from settings.datastore import JSONDataStore
+
 datastore = JSONDataStore(settings)
 object.__setattr__(settings, "datastore", datastore)

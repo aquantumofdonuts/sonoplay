@@ -5,7 +5,7 @@ import asyncio
 
 import pytest
 
-from dlna.sm6_control import Sm6Control, _SOAP_RETRIES
+from dlna.sm6_control import _SOAP_RETRIES, Sm6Control
 
 
 @pytest.mark.asyncio

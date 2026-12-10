@@ -23,26 +23,26 @@ import logging
 import re
 import time
 import traceback
-from urllib.parse import urlparse, urljoin
+from urllib.parse import urljoin, urlparse
 
 logger = logging.getLogger(__name__)
 from datetime import datetime, timedelta, timezone
 from html import escape as xml_escape
 
 import aiohttp
-from aiohttp import ClientConnectorError, ClientConnectionError
+from aiohttp import ClientConnectionError, ClientConnectorError
 
-from plex.adapters import remove_adapter
-from utils import (
-    xml2dict,
-    escape_bare_ampersands,
-    UPNP_RC_SERVICE_TYPE,
-    UPNP_AVT_SERVICE_TYPE,
-    g,
-    extract_value,
-)
 from dlna.discover import guess_local_ip
+from plex.adapters import remove_adapter
 from settings import settings
+from utils import (
+    UPNP_AVT_SERVICE_TYPE,
+    UPNP_RC_SERVICE_TYPE,
+    escape_bare_ampersands,
+    extract_value,
+    g,
+    xml2dict,
+)
 
 PAYLOAD_FMT = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" ' \
               's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:{action} xmlns:u="{urn}">' \
@@ -96,20 +96,20 @@ def sanitize_soap_response(xml: str) -> str:
     """
     if not xml:
         return xml
-    
+
     # 1. Remove leading HTTP garbage before XML declaration (Windows UPnP)
     xml_start = xml.find('<?xml')
     if xml_start > 0:
         xml = xml[xml_start:]
-    
+
     # 2. Remove illegal XML 1.0 control characters (Sonos, various devices)
     xml = _ILLEGAL_XML_CHARS_RE.sub('', xml)
-    
+
     # 3. Fix Oppo malformed namespace prefix (order matters - do xmlns first)
     xml = xml.replace('xmlns:&=', 'xmlns:s=')
     xml = xml.replace('<&', '<s:')
     xml = xml.replace('</&', '</s:')
-    
+
     # 4. Add missing dlna: namespace declaration (jupnp, various devices)
     # Only add if dlna: prefix is used but xmlns:dlna is not declared
     if 'dlna:' in xml and 'xmlns:dlna' not in xml:
@@ -120,10 +120,10 @@ def sanitize_soap_response(xml: str) -> str:
             xml,
             count=1
         )
-    
+
     # 5. Fix Belkin WeMo non-standard namespace (jupnp)
     xml = xml.replace('urn:Belkin:device-1-0', 'urn:schemas-upnp-org:device-1-0')
-    
+
     # 6. Remove trailing garbage after closing tags (jupnp)
     for closing_tag in ['</s:Envelope>', '</root>']:
         idx = xml.find(closing_tag)
@@ -132,7 +132,7 @@ def sanitize_soap_response(xml: str) -> str:
             if end_idx < len(xml):
                 xml = xml[:end_idx]
             break
-    
+
     # 7. Escape bare '&' left unescaped by the device (Yamaha TrackURI).
     #    Runs after step 3 so the Oppo '<&' prefix is already fixed.
     xml = escape_bare_ampersands(xml)
@@ -215,11 +215,11 @@ class DlnaDeviceService(object):
         """
         if not response_text or not response_text.strip():
             return None  # Empty body - retry
-        
+
         try:
             sanitized = sanitize_soap_response(response_text)
             info = xml2dict(sanitized)
-            
+
             # Check for SOAP Fault structure
             fault = info.Envelope.Body.Fault
             if fault:
@@ -227,7 +227,7 @@ class DlnaDeviceService(object):
                 error_code = fault.detail.UPnPError.get('errorCode')
                 error_desc = fault.detail.UPnPError.get('errorDescription')
                 faultstring = fault.get('faultstring')
-                
+
                 if error_desc or error_code:
                     logger.warning("dlna %s %s UPnP error %s: %s",
                                   self.device.name, action, error_code, error_desc)
@@ -236,13 +236,13 @@ class DlnaDeviceService(object):
                                   self.device.name, action, faultstring)
                 else:
                     logger.warning("dlna %s %s SOAP Fault (no details)", self.device.name, action)
-                
+
                 return 'handled'  # Valid SOAP Fault - don't retry
         except Exception as e:
             # Couldn't parse as SOAP Fault - treat as transient error, will retry
-            logger.debug("dlna %s %s HTTP 500 not parseable as SOAP Fault: %s", 
+            logger.debug("dlna %s %s HTTP 500 not parseable as SOAP Fault: %s",
                         self.device.name, action, str(e))
-        
+
         return None  # Not a valid SOAP Fault - retry
 
     def _soap_retry_delay_seconds(self) -> float:
@@ -286,7 +286,6 @@ class DlnaDeviceService(object):
                     data[arg_name] = DEFAULT_ACTION_DATA[arg_name]
         payload = self.payload_from_template(action, data)
 
-        last_exception = None
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 async with client.post(self.control_url, data=payload.encode('utf8'), headers=headers, timeout=settings.http_timeout_dlna) as response:
@@ -305,28 +304,27 @@ class DlnaDeviceService(object):
                     if not response.ok:
                         raise Exception(f"service {self.control_url} {action} {response.status} {await response.text()}")
                     self.device.note_soap_success()
-                    
+
                     # Get response, sanitize for device quirks, parse defensively
                     response_text = await response.text()
                     sanitized = sanitize_soap_response(response_text)
                     if sanitized != response_text:
                         logger.debug("dlna %s %s sanitized malformed XML response", self.device.name, action)
-                    
+
                     try:
                         info = xml2dict(sanitized)
                     except Exception as parse_error:
                         logger.warning("dlna %s %s XML parse error: %s", self.device.name, action, str(parse_error))
                         return None
-                    
+
                     error = info.Envelope.Body.Fault.detail.UPnPError.get('errorDescription')
                     if error is not None:
                         logger.warning("dlna device control request error: %s", info.toDict())
                         return None
                     return info.Envelope.Body.get(f"{action}Response")
             except (ClientConnectionError, asyncio.TimeoutError) as e:
-                last_exception = e
                 if attempt < MAX_RETRIES:
-                    logger.debug("dlna %s %s %s (attempt %d/%d), retrying: %s", 
+                    logger.debug("dlna %s %s %s (attempt %d/%d), retrying: %s",
                                 self.device.name, action,
                                 "timeout" if isinstance(e, asyncio.TimeoutError) else "connection error",
                                 attempt, MAX_RETRIES, str(e))
@@ -619,7 +617,7 @@ class DlnaDevice(object):
 
         poll_interval = 0.25
         end_time = time.monotonic() + max_wait
-        
+
         while time.monotonic() < end_time:
             try:
                 result = await avt_service.control("GetCurrentTransportActions", {"InstanceID": 0}, client=client)
@@ -630,9 +628,9 @@ class DlnaDevice(object):
                         return True
             except Exception as e:
                 logger.debug("%s wait_for_can_play error: %s", self.name, e)
-            
+
             await asyncio.sleep(poll_interval)
-        
+
         logger.debug("%s wait_for_can_play: timeout after %.1fs", self.name, max_wait)
         return False
 
@@ -740,7 +738,7 @@ class DlnaDevice(object):
         return VolumeRange.from_device(self)
 
     async def remove_self(self):
-        from plex.adapters import get_adapter_if_present, remove_adapter
+        from plex.adapters import get_adapter_if_present
         from plex.plexserver import unregister_gdm_for_device
         from plex.subscribe import sub_man
 
