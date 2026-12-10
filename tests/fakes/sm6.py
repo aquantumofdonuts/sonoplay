@@ -105,8 +105,12 @@ class FakeSm6:
 
     def _apply_queue_folder(self, action: str | None) -> None:
         if action in {"PLAY_NOW", "REPLACE", "PLAY_FROM_HERE"}:
-            if action != "PLAY_FROM_HERE":
-                self.playlist = [f"item-{len(self.playlist) + 1}"]
+            item = f"item-{len(self.playlist) + 1}"
+            if action == "REPLACE" or not self.playlist:
+                self.playlist = [item]
+            else:
+                # Real SM6: PLAY_NOW / PLAY_FROM_HERE insert after the current entry.
+                self.playlist.insert(1, item)
             if self.queue_folder_autoplays:
                 self.transport = "PLAYING"
         elif action == "APPEND":

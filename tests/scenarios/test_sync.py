@@ -81,3 +81,24 @@ async def test_playlist_resolve_keeps_each_entry_own_track(sm6_adapter, monkeypa
 
     assert keys == [t.ratingKey for t in tracks]
     assert selected == 0
+
+
+@pytest.mark.asyncio
+async def test_mirrored_playlist_with_unresolved_entry_matches(sm6_adapter):
+    """An SM6 entry with no Plex track must not trigger a rebuild on every poll."""
+    from dlna.sm6_playlist import Sm6PlaylistEntry, Sm6PlaylistState
+
+    tracks = make_album_tracks(count=2)
+    attach_queue(sm6_adapter, tracks=tracks, container_key="/playQueues/60")
+    state = Sm6PlaylistState(
+        length=3,
+        current_track_id=10,
+        media_queue_index=0,
+        tracks=tuple(
+            Sm6PlaylistEntry(track_id=10 + i, title=title)
+            for i, title in enumerate([tracks[0].title, tracks[1].title, "Not in Plex"])
+        ),
+    )
+    sm6_adapter._sm6_remember_mirrored_content(state)
+
+    assert await sm6_adapter._sm6_plex_queue_matches_sm6(state) is True

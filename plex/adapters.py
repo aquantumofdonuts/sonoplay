@@ -2927,19 +2927,18 @@ class PlexDlnaAdapter(object):
             return self.queue is None
         if self.queue is None:
             return False
-        try:
-            plex_tracks = await self._all_queue_tracks()
-        except Exception:
-            return False
-        if len(plex_tracks) != int(playlist_state.length):
-            return False
-        # Fast path: same length + content fingerprint we stamped after a successful rebuild.
+        # Fast path: content fingerprint stamped after a successful rebuild. SM6 entries
+        # that resolve to no Plex track make the raw lengths differ for good.
         content_fp = self._sm6_content_fingerprint(playlist_state)
         if (
             content_fp is not None
             and content_fp == self._sm6_mirrored_content_fingerprint
         ):
             return True
+        try:
+            plex_tracks = await self._all_queue_tracks()
+        except Exception:
+            return False
         rating_keys, _tracks, _selected = await self._sm6_resolve_playlist_to_rating_keys(
             playlist_state,
         )
@@ -3681,6 +3680,10 @@ class PlexDlnaAdapter(object):
         # IDLE leave may keep source id 10 while QueueFolder won't autoplay until re-armed.
         await sm6.ensure_media_player_source(force=woke_from_idle)
         self._sm6_last_audio_source = AUDIO_SOURCE_MEDIA_PLAYER
+        if plex_takeover:
+            # Plex "Play" replaces the queue, but PLAY_NOW / PLAY_FROM_HERE insert after the
+            # current SM6 entry (measured: 11 -> 22). DeleteAll empties it even while playing.
+            await sm6.clear_queue()
 
         if preserved_level is not None:
             await self._sm6_restore_volume_after_source_switch(preserved_level)
@@ -4603,8 +4606,9 @@ class PlexDlnaAdapter(object):
         track = selected
         self.current_track_info = track
         self._sm6_enqueued_tracks = tuple(album_tracks) if album_tracks else ()
-        # plex_offset - base_offset ≈ SM6 queue index (full album order on device).
-        self._sm6_queue_base_offset = -skip if (play_from_id or skip > 0) else 0
+        # plex_offset - base_offset = SM6 queue index; the SM6 holds the full album with
+        # the selected track at index ``skip`` (truncated playQueue: selected offset 0).
+        self._sm6_queue_base_offset = await self.queue.selected_offset() - skip
         position = str(timedelta(milliseconds=offset)) if offset else "0"
         if paused:
             self.state.update(state="PAUSED_PLAYBACK", position=position)
@@ -4615,39 +4619,18 @@ class PlexDlnaAdapter(object):
         self._sm6_schedule_finalize_playback_session(
             track=track,
             album_tracks=album_tracks,
-            skip=skip,
-            play_from_id=play_from_id,
         )
 
-    def _sm6_schedule_finalize_playback_session(
-        self,
-        *,
-        track,
-        album_tracks,
-        skip: int,
-        play_from_id: str | None,
-    ) -> None:
+    def _sm6_schedule_finalize_playback_session(self, *, track, album_tracks) -> None:
         task = self._sm6_finalize_task
         if task is not None and not task.done():
             task.cancel()
         self._sm6_finalize_task = asyncio.create_task(
-            self._sm6_finalize_playback_session(
-                track=track,
-                album_tracks=album_tracks,
-                skip=skip,
-                play_from_id=play_from_id,
-            ),
+            self._sm6_finalize_playback_session(track=track, album_tracks=album_tracks),
             name=f"sm6-finalize-{self.dlna.name}",
         )
 
-    async def _sm6_finalize_playback_session(
-        self,
-        *,
-        track,
-        album_tracks,
-        skip: int,
-        play_from_id: str | None,
-    ) -> None:
+    async def _sm6_finalize_playback_session(self, *, track, album_tracks) -> None:
         """After QueueFolder OK — outside the blocking playMedia critical path."""
         from plex.url_resolver import get_url_resolver
 
@@ -4671,7 +4654,6 @@ class PlexDlnaAdapter(object):
             self._sm6_session_uri = url
             if self.state.state in ("PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING"):
                 self.state.update(uri=url)
-        self._sm6_queue_base_offset = -skip if (play_from_id or skip > 0) else 0
         try:
             await self._sm6_refresh_playlist_snapshot()
         except asyncio.CancelledError:

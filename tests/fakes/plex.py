@@ -73,6 +73,9 @@ class FakePlayQueue:
             return None
         return self.tracks[self._selected]
 
+    async def track(self, offset: int):
+        return self.tracks[offset]
+
     async def total_count(self) -> int:
         return len(self.tracks)
 
