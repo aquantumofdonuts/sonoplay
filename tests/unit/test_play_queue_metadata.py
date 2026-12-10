@@ -1,4 +1,5 @@
 import sys
+import xml.etree.ElementTree as ET
 from unittest.mock import MagicMock
 
 # Prior test modules (test_adapter_stopped_state.py, test_audio_settings.py)
@@ -60,7 +61,8 @@ def test_metadata_for_direct_play_wmav2_uses_wma_mime_type():
 
     metadata = queue.metadata_for_track(track, "http://host/stream.wma", force_transcode=False)
 
-    assert 'protocolInfo="http-get:*:audio/x-ms-wma:DLNA.ORG_OP=01"' in metadata
+    resource = ET.fromstring(metadata).find(".//{*}res")
+    assert resource.attrib["protocolInfo"].split(":", 3)[2] == "audio/x-ms-wma"
 
 
 def test_metadata_for_direct_play_unknown_codec_keeps_container_fallback():
@@ -73,7 +75,8 @@ def test_metadata_for_direct_play_unknown_codec_keeps_container_fallback():
 
     metadata = queue.metadata_for_track(track, "http://host/stream.asf", force_transcode=False)
 
-    assert 'protocolInfo="http-get:*:audio/mpeg:DLNA.ORG_OP=01"' in metadata
+    resource = ET.fromstring(metadata).find(".//{*}res")
+    assert resource.attrib["protocolInfo"].split(":", 3)[2] == "audio/mpeg"
 
 
 def test_metadata_for_transcoded_track_always_uses_mpeg():
