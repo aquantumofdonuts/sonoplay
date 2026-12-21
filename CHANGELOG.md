@@ -7,7 +7,7 @@ The latest version is always available by pulling the `latest` tag.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [v1.3.0] - 2026-12-20
 
 ### Added
 
@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Advertise byte-range support for direct Plex files that honor range requests, restoring pause compatibility on the Yamaha RX-V677. Report, hardware tests and initial patch by @chaun14 in [#34](https://github.com/aquantumofdonuts/sonoplay/issues/34) and [#35](https://github.com/aquantumofdonuts/sonoplay/pull/35).
 - Acknowledge truncated renderer event notifications and retain the last good state. Thanks to @chowchinho for the KEF LSX report and @aquantumofdonuts for tracking [#22](https://github.com/aquantumofdonuts/sonoplay/issues/22).
 - Stop advertising retired renderers and respond with HTTP 503 when renderer commands time out. Thanks to @NormanD-CZ for the NAS report in [#37](https://github.com/aquantumofdonuts/sonoplay/issues/37) and @kcgthb for the earlier adapter removal fix.
+- Redact the Plex playback token from command URLs in logs.
+- Publish the release image once for both AMD64 and ARM64.
 
 ## [v1.2.5] - 2026-11-21
 
@@ -135,6 +137,7 @@ Based on commit `578399ead0fe606f562a897640a3c522226bdc22`.
 
 ---
 
+[v1.3.0]: https://github.com/aquantumofdonuts/sonoplay/compare/v1.2.5...v1.3.0
 [v1.2.5]: https://github.com/aquantumofdonuts/sonoplay/compare/v1.2.4...v1.2.5
 [v1.2.4]: https://github.com/aquantumofdonuts/sonoplay/compare/v1.2.3...v1.2.4
 [v1.2.3]: https://github.com/aquantumofdonuts/sonoplay/compare/v1.2.2...v1.2.3
