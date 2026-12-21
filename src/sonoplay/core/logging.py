@@ -11,7 +11,7 @@ _LEVELS = {
     "WARNING": logging.WARNING,
     "ERROR": logging.ERROR,
 }
-_TOKEN_IN_URL = re.compile(r"""(\bX-Plex-Token=)[^&\s"'<>]+""", re.IGNORECASE)
+_TOKEN_IN_URL = re.compile(r"""((?:\bX-Plex-Token|[?&]token)=)[^&\s"'<>]+""", re.IGNORECASE)
 _TOKEN_IN_MAPPING = re.compile(r"""(\bX-Plex-Token["']\s*:\s*)(["'])[^"']*\2""", re.IGNORECASE)
 
 

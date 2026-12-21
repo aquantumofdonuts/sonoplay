@@ -1,0 +1,29 @@
+# SonoPlay v1.3.0
+
+## Choose which renderers to use
+
+- Choose **Ignore** on a discovered renderer to stop polling it and remove it from local Plex discovery. Use **Ignored devices → Restore** to bring it back with its existing Plex link. Thanks to @pjv and @Mrpink200 for the use cases in [#4](https://github.com/aquantumofdonuts/sonoplay/issues/4).
+
+## Playback and renderer fixes
+
+- Direct Plex files that support byte ranges now advertise that capability, which restores pause on the Yamaha RX-V677. Direct WMA2 files use the MIME type that receiver expects. The first renderer poll also waits for adapter initialization. Thanks to @chaun14 for testing and contributing all three fixes. ([#35](https://github.com/aquantumofdonuts/sonoplay/pull/35), [#39](https://github.com/aquantumofdonuts/sonoplay/pull/39), [#41](https://github.com/aquantumofdonuts/sonoplay/pull/41))
+- SonoPlay acknowledges truncated DLNA notifications and keeps the last good playback state. Thanks to @chowchinho for reporting this on the KEF LSX. ([#22](https://github.com/aquantumofdonuts/sonoplay/issues/22), [#43](https://github.com/aquantumofdonuts/sonoplay/pull/43))
+- Offline renderers stop advertising themselves, and renderer commands that time out return HTTP 503. Thanks to @NormanD-CZ for the detailed Synology NAS report and to @kcgthb for the earlier adapter cleanup. ([#37](https://github.com/aquantumofdonuts/sonoplay/issues/37), [#43](https://github.com/aquantumofdonuts/sonoplay/pull/43))
+- Playback tokens in command URLs are redacted in logs.
+
+## Dependency updates
+
+- Updated Brotli, aiohttp, and the web framework dependencies for security fixes. Thanks to @Trudge for the template compatibility fix that keeps both pages working with newer Starlette. ([#14](https://github.com/aquantumofdonuts/sonoplay/pull/14), [Brotli advisory](https://github.com/advisories/GHSA-9v8h-qqgm-4m35))
+
+## Upgrade
+
+To upgrade a Docker Compose installation that uses the published image, run these commands.
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+The `1.3.0` and `latest` image tags support `linux/amd64` and `linux/arm64`.
+
+[Full changelog](https://github.com/aquantumofdonuts/sonoplay/compare/v1.2.5...v1.3.0)
