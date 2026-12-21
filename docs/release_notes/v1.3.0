@@ -11,6 +11,10 @@
 - Offline renderers stop advertising themselves, and renderer commands that time out return HTTP 503. Thanks to @NormanD-CZ for the detailed Synology NAS report and to @kcgthb for the earlier adapter cleanup. ([#37](https://github.com/aquantumofdonuts/sonoplay/issues/37), [#43](https://github.com/aquantumofdonuts/sonoplay/pull/43))
 - Playback tokens in command URLs are redacted in logs.
 
+## Dependency updates
+
+- Updated Brotli, aiohttp, and the web framework dependencies for security fixes. Thanks to @Trudge for the template compatibility fix that keeps both pages working with newer Starlette. ([#14](https://github.com/aquantumofdonuts/sonoplay/pull/14), [Brotli advisory](https://github.com/advisories/GHSA-9v8h-qqgm-4m35))
+
 ## Upgrade
 
 To upgrade a Docker Compose installation that uses the published image, run these commands.

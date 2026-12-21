@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Redact the Plex playback token from command URLs in logs.
 - Publish the release image once for both AMD64 and ARM64.
 
+### Security
+
+- Update Brotli, aiohttp, and the web framework dependencies. Thanks to @Trudge for the template compatibility fix in [#14](https://github.com/aquantumofdonuts/sonoplay/pull/14).
+
 ## [v1.2.5] - 2026-11-21
 
 ### Fixed
