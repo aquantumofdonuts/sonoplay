@@ -1,146 +1,47 @@
 # SonoPlay
 
-Bridge Plexamp to DLNA/UPnP renderers on your local network.
+Play music from Plexamp on DLNA/UPnP speakers and receivers. SonoPlay discovers devices on your network and makes them available as Plex players. You can also group compatible renderers for multi-room playback.
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
-[![Docker](https://img.shields.io/badge/Docker-ready-2496ED.svg)](https://www.docker.com/)
+## Install and play
 
-## What It Does
+Run SonoPlay on a Linux host on the same local network as Plexamp, Plex Media Server, and your renderers. The published image supports AMD64 and ARM64. The included configuration uses host networking for discovery and requires [Docker Compose 2.24 or later](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/#additional-information).
 
-Plexamp cannot natively cast to DLNA/UPnP targets. SonoPlay exposes your DLNA devices as Plex players so they appear in Plexamp's cast list.
-
-Data path:
-
-```text
-Plexamp -> SonoPlay -> DLNA/UPnP speaker
-```
-
-## Key Features
-
-- DLNA/UPnP device discovery
-- Plex device registration via Plex.tv link flow
-- Playback command translation (play, pause, seek, queue navigation)
-- Virtual device groups for multi-room playback
-- Web UI for linking and device management. Choose **Ignore** on a renderer to stop polling and advertising it. Use **Ignored devices → Restore** to make it available on rediscovery.
-- Docker-first deployment
-
-## Quick Start
-
-### Docker (recommended)
-
-```bash
-docker run -d \
-  --name sonoplay \
-  --network host \
-  --restart unless-stopped \
-  -v /path/to/config:/config \
-  ghcr.io/aquantumofdonuts/sonoplay:latest
-```
-
-### Docker Compose
-
-```bash
+```sh
 git clone https://github.com/aquantumofdonuts/sonoplay.git
 cd sonoplay
-docker compose up -d
+docker compose up -d --pull always --no-build
 ```
 
-Compose pulls the published `ghcr.io/aquantumofdonuts/sonoplay:latest` image. To update to a new release:
+1. Open `http://<sonoplay-host-ip>:32488` from your local network.
+2. Choose **Link** on a device and follow the PIN prompt using the account you use in Plexamp.
+3. Open the Plexamp cast menu, select the linked device, and play a track.
 
-```bash
-docker compose pull
-docker compose up -d
+Use **Groups** to create a virtual player, then link it to Plex. Choose **Ignore** to stop polling and advertising a renderer, or **Ignored devices → Restore** to bring it back with its existing Plex link.
+
+To **upgrade**, repeat `docker compose up -d --pull always --no-build` in the same directory. The `/config` volume stores links, groups, and settings. For other Docker frontends, use `ghcr.io/aquantumofdonuts/sonoplay:latest` with host networking and a persistent volume mounted at `/config`.
+
+## Troubleshooting
+
+- **No renderers appear.** Check that SSDP multicast reaches the devices. To configure a single renderer manually, set `LOCATION_URL` to its UPnP device-description URL.
+- **A linked device is missing in Plexamp.** Check that Plexamp uses the same Plex account. Set `HOST_IP` to SonoPlay’s LAN IP if it advertises the wrong address.
+- **The renderer can’t open the stream.** If it can’t reach Plex’s advertised address or play HTTPS streams, set `PMS_ADDRESS` to the Plex Media Server’s LAN IP. This uses HTTP for the local Plex connection and stream URLs.
+- **The renderer rejects high-resolution tracks.** Try lowering the bitrate or sample-rate limit under **Audio Settings** to have Plex transcode those tracks.
+
+Set environment overrides in a `.env` file beside `docker-compose.yaml` and rerun the Compose command above. Check `/health` on the web UI port for the running version. Include the renderer model, SonoPlay version, and a short redacted excerpt from `docker compose logs --tail=100 sonoplay` when [reporting an issue](https://github.com/aquantumofdonuts/sonoplay/issues).
+
+## Develop
+
+Use Python 3.12, the version used by the Docker image.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt -e '.[dev]'
+python -m pytest -q
 ```
 
-To build from your local checkout instead, run `docker compose up -d --build`.
+Run the app from the repository root with `python main.py`.
 
-### First Use
+[Releases](https://github.com/aquantumofdonuts/sonoplay/releases) · [Changelog](CHANGELOG.md) · [GPL-3.0-or-later](LICENSE)
 
-1. Open http://your-server:32488
-2. Link one or more devices to Plex
-3. In Plexamp, open cast targets and select the linked device
-
-## Configuration
-
-Most installs work with defaults. To customize:
-
-```bash
-cp .env.example .env
-```
-
-Common settings:
-
-| Variable | Default | Description |
-|---|---|---|
-| `HTTP_PORT` | `32488` | Web UI / API port |
-| `HOST_IP` | auto-detected | Explicit host IP for DLNA advertisement |
-| `CLIENT_PROFILE` | unset | Plex client profile name sent to PMS (e.g. `Sonos`, `DLNA`) |
-| `PMS_ADDRESS` | unset | PMS LAN IP — see below |
-| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
-
-Note: docker-compose.yaml uses env_file.required and needs Docker Compose v2.17+.
-
-### Portainer / bare Docker users
-
-When running via Portainer or `docker run` (not `docker compose`), the `.env` file is **not** automatically loaded. Set environment variables explicitly in your Portainer stack/container config or via `-e` flags on the command line.
-
-### `PMS_ADDRESS`: firewall, no hairpin NAT, or renderers that reject HTTPS
-
-If casting worked before a firewall change and now fails, your new firewall may be blocking DNS resolution for Plex's `*.plex.direct` hostnames. These subdomains are how Plex establishes local HTTPS connections to PMS; without hairpin NAT the old workaround is gone.
-
-Set `PMS_ADDRESS` to your PMS's LAN IP to bypass DNS entirely:
-
-```env
-PMS_ADDRESS=192.168.1.x
-```
-
-When set, SonoPlay contacts PMS directly over plain HTTP at that IP for all operations (play queue fetches, stream URLs, timeline reporting). Leave unset if DNS is working normally.
-
-The same setting helps with older renderers that can't play HTTPS streams. Some devices, such as the KEF LSX, reject `https://…plex.direct` stream URLs outright: `SetAVTransportURI` fails and the track never starts. Setting `PMS_ADDRESS` sends those renderers a plain `http://` URL they can play.
-
-## Requirements
-
-- Docker (preferred) or Python 3.11+
-- Plex Media Server on the same network
-- Plex Pass for Plexamp
-- DLNA/UPnP MediaRenderer-compatible targets
-
-## Supported Devices
-
-Any standards-compliant DLNA/UPnP renderer, including common Sonos, Yamaha, KEF, Denon/Marantz, Oppo, and smart TV implementations.
-
-## Project Docs
-
-- API: docs/API.md
-- Architecture: docs/ARCHITECTURE.md
-- Detailed docs: docs/README-detailed.md
-- Release notes: docs/release_notes/
-
-## Development
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python main.py
-```
-
-Run tests:
-
-```bash
-python3 -m pytest tests/ -q
-```
-
-## Contributing
-
-Issues and PRs are welcome.
-
-## Credits
-
-Originally forked from plexdlnaplayer by songchenwen.
-
-## License
-
-GPL-3.0-or-later. See LICENSE.
-
+Originally forked from [songchenwen/plexdlnaplayer](https://github.com/songchenwen/plexdlnaplayer).
